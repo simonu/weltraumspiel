@@ -44,7 +44,7 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;touch-action:none;disp
 var cv = document.getElementById('c'), ctx = cv.getContext('2d');
 var W = 0, H = 0, DPR = 1, U = 1, Z = 1, SAFE = {t:0, r:0, b:0, l:0};
 var PW = 2400;          // Größe einer Planetenoberfläche
-var GAL = 3600;         // Größe der Galaxie (von -GAL bis +GAL)
+var GAL = 4300;         // Größe der Galaxie (von -GAL bis +GAL)
 var ROCKET_CD = 2.5, LASER_CD = 0.22;
 
 function resize() {
@@ -77,34 +77,81 @@ var S = {coins: 0, weapon: 'pistole', owned: {pistole: true}, meat: 0, pets: 0, 
 var NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.save);
 try { var ld = JSON.parse(window.__nativeSave || localStorage.getItem(SAVE_KEY)); if (ld) { for (var k in ld) S[k] = ld[k]; } } catch (e) {}
 if (!S.bossT) S.bossT = {};
+if (!S.quests) S.quests = {};
+if (!S.lastQ) S.lastQ = {};
+if (!S.owned) S.owned = {pistole: true};
 var BOSS_RESPAWN = 120000; // 2 Minuten bis ein Boss wiederkommt
 function bossReady(id) { return !S.bossT[id] || Date.now() - S.bossT[id] > BOSS_RESPAWN; }
 function bossReward(id, name) {
   S.coins += 10; S.bossT[id] = Date.now(); store(); SFX.coin();
   dialog('Boss besiegt! 🏆', '<p>Du hast <b>' + name + '</b> besiegt!</p><p>Du bekommst <b>10 Münzen 🪙</b>. Jetzt hast du ' + S.coins + ' Münzen.</p><p style="opacity:.75;font-size:14px">Der Boss kommt in 2 Minuten wieder.</p>', [{label: 'Juhu!'}]);
 }
-var MOTHER = {x: 2900, y: 3000};
+var MOTHER = {x: 3700, y: -3600};
 function store() { var js = JSON.stringify(S); try { localStorage.setItem(SAVE_KEY, js); } catch (e) {} if (NATIVE) { try { window.webkit.messageHandlers.save.postMessage(js); } catch (e) {} } }
 
 var WEAPONS = {
   pistole: {name: 'Laserpistole', dmg: 1000, cd: 0.35, color: '#3ff', price: 0},
   blaster: {name: 'Blaster', dmg: 2000, cd: 0.4, color: '#ffeb3b', price: 20},
-  plasma:  {name: 'Plasma-Kanone', dmg: 3000, cd: 0.45, color: '#ff4dff', price: 40}
+  streu:   {name: 'Streu-Laser', dmg: 1500, cd: 0.45, color: '#69f0ae', price: 30, n: 3, info: '3 Schüsse auf einmal'},
+  plasma:  {name: 'Plasma-Kanone', dmg: 3000, cd: 0.45, color: '#ff4dff', price: 40},
+  eis:     {name: 'Eis-Kanone', dmg: 2500, cd: 0.5, color: '#b3e5fc', price: 50, freeze: 2.5, info: 'friert Gegner ein'},
+  werfer:  {name: 'Raketenwerfer', dmg: 5000, cd: 1.2, color: '#ff9800', price: 70, splash: 130, big: true, info: 'Explosion trifft alle in der Nähe'},
+  mega:    {name: 'Mega-Strahl', dmg: 8000, cd: 0.6, color: '#ffffff', price: 120, big: true, speed: 1400}
 };
+var UPGRADES = {
+  dbl:    {name: 'Doppel-Laser', price: 35, info: 'Raumschiff schießt 2 Laser auf einmal'},
+  mega:   {name: 'Mega-Raketen', price: 50, info: 'Raketen machen 4000 statt 2000 Schaden'},
+  shield: {name: 'Super-Schild', price: 40, info: 'Raumschiff hat 15000 statt 10000 Leben'}
+};
+if (!S.up) S.up = {};
+// Gegner-Arten zu Fuß
+var ETYPES = {
+  normal:  {hp: 3000, speed: 115, range: 480, keep: 230, shoot: 500, bspeed: 520, cd: [1.2, 2.1], col: '#8e24aa', scale: 1.1, bcol: '#ff3b3b'},
+  schleim: {hp: 2000, speed: 175, range: 420, melee: 600, col: '#76ff03', blob: true},
+  panzer:  {hp: 8000, speed: 60, range: 520, keep: 260, shoot: 1000, bspeed: 420, cd: [2, 2.8], col: '#546e7a', scale: 1.6, big: true, bcol: '#ffab00'},
+  scharf:  {hp: 2500, speed: 100, range: 780, keep: 480, shoot: 700, bspeed: 900, cd: [1.8, 2.6], col: '#ff6f00', scale: 1.05, bcol: '#ff1744'}
+};
+// Gegner-Raumschiffe
+var SKINDS = {
+  normal:  {hp: 3000, spd: 240, dmg: 500, n: 1, cd: [1.1, 1.9], c1: '#9c1d1d', c2: '#d84343', sc: 1},
+  jaeger:  {hp: 1500, spd: 340, dmg: 400, n: 1, cd: [0.8, 1.3], c1: '#4a148c', c2: '#ab47bc', sc: 0.8},
+  kreuzer: {hp: 6000, spd: 150, dmg: 700, n: 2, cd: [1.6, 2.4], c1: '#1b5e20', c2: '#43a047', sc: 1.5}
+};
+function pick(a) { return a[(Math.random()*a.length)|0]; }
 
 // ======================= Planeten & Quests =======================
 var PLANETS = [
-  {id:'zorg', name:'Zorg (Zuhause)', x:0, y:0, r:210, c1:'#7cf27c', c2:'#1f6b28', ground:'#3f7f3a', deco:'#2c6527', home:true, quest:'meteor', seed:11, enemies:0, dogs:1},
-  {id:'lava', name:'Lavanor', x:2700, y:-1300, r:190, c1:'#ffa060', c2:'#a83200', ground:'#5e2a17', deco:'#b8461c', quest:'ships', seed:22, enemies:5, dogs:3},
-  {id:'eis',  name:'Frostia', x:-2300, y:-2100, r:170, c1:'#e3f8ff', c2:'#3c8fc4', ground:'#9cc6da', deco:'#e8f7ff', quest:'aliens', seed:33, enemies:5, dogs:3},
-  {id:'purp', name:'Purpurax', x:1900, y:2400, r:240, c1:'#e0a3ff', c2:'#5a1585', ground:'#47235c', deco:'#8a45ad', quest:'aliens', seed:44, enemies:6, dogs:3, ring:true},
-  {id:'sand', name:'Sandor', x:-2800, y:1500, r:180, c1:'#ffe9a0', c2:'#b07f00', ground:'#c4a058', deco:'#9c7d3a', quest:'meteor', seed:55, enemies:4, dogs:3}
+  {id:'zorg', name:'Zorg (Zuhause)', x:0, y:0, r:210, c1:'#7cf27c', c2:'#1f6b28', ground:'#3f7f3a', deco:'#2c6527', home:true, seed:11, enemies:0, dogs:1, types:[]},
+  {id:'lava', name:'Lavanor', x:2700, y:-1300, r:190, c1:'#ffa060', c2:'#a83200', ground:'#5e2a17', deco:'#b8461c', seed:22, enemies:6, dogs:3, types:['normal','panzer','schleim']},
+  {id:'eis',  name:'Frostia', x:-2300, y:-2100, r:170, c1:'#e3f8ff', c2:'#3c8fc4', ground:'#9cc6da', deco:'#e8f7ff', seed:33, enemies:6, dogs:3, types:['normal','scharf']},
+  {id:'purp', name:'Purpurax', x:1900, y:2400, r:240, c1:'#e0a3ff', c2:'#5a1585', ground:'#47235c', deco:'#8a45ad', seed:44, enemies:7, dogs:3, ring:true, types:['normal','schleim','scharf']},
+  {id:'sand', name:'Sandor', x:-2800, y:1500, r:180, c1:'#ffe9a0', c2:'#b07f00', ground:'#c4a058', deco:'#9c7d3a', seed:55, enemies:6, dogs:3, types:['normal','panzer']},
+  {id:'kris', name:'Kristallon', x:300, y:-3500, r:200, c1:'#a7ffeb', c2:'#00796b', ground:'#1f5f5a', deco:'#64ffda', seed:66, enemies:7, dogs:3, types:['scharf','panzer','normal']},
+  {id:'pilz', name:'Pilzonia', x:3700, y:1100, r:170, c1:'#ff9ec4', c2:'#ad1457', ground:'#6a2a4a', deco:'#ff4081', seed:77, enemies:8, dogs:4, types:['schleim','normal']},
+  {id:'nyx',  name:'Nyxor', x:-3800, y:-500, r:220, c1:'#b0b8f0', c2:'#1a237e', ground:'#1c1f3a', deco:'#5c6bc0', seed:88, enemies:8, dogs:3, ring:true, types:['scharf','panzer','schleim','normal']},
+  {id:'gift', name:'Toxar', x:-900, y:3700, r:190, c1:'#e6ff80', c2:'#558b2f', ground:'#3d4a1a', deco:'#aeea00', seed:99, enemies:7, dogs:3, types:['schleim','panzer']}
 ];
-var QUESTS = {
-  meteor: {name: 'Meteoritenschauer', desc: 'Du fliegst 1 Minute mit dem Raumschiff. Dann kommen ganz viele Meteoriten! Schieß sie ab oder weich aus. Jeder Treffer macht 1000 Schaden.'},
-  ships:  {name: 'Raumschiff-Angriff', desc: '4 gemeine Alien-Raumschiffe greifen an! Zerstöre sie alle mit Laser und Raketen.'},
-  aliens: {name: 'Alien-Invasion', desc: '6 gemeine Aliens sind gelandet! Besiege sie alle mit deiner Waffe.'}
-};
+// Quests wechseln: jeder Planet bekommt eine zufällige Quest, nach dem Gewinnen eine neue.
+var QNAMES = {meteor: 'Meteoritenschauer', ships: 'Raumschiff-Angriff', aliens: 'Alien-Invasion', kristalle: 'Kristall-Jagd', ringe: 'Ring-Rennen'};
+function rollQuest(p, key) {
+  var pool = ['meteor', 'ships', 'aliens', 'kristalle', 'ringe'].filter(function(t) { return t !== S.lastQ[key] && !(p.home && t === 'aliens'); });
+  var t = pick(pool), q = {type: t, n: 0, t: 60};
+  if (t === 'meteor') q.t = pick([45, 60, 75]);
+  if (t === 'ships') q.n = 3 + ((Math.random()*4)|0);
+  if (t === 'aliens') q.n = 5 + ((Math.random()*5)|0);
+  if (t === 'kristalle') { q.n = 6 + ((Math.random()*3)|0); q.t = 70; }
+  if (t === 'ringe') { q.n = 5 + ((Math.random()*3)|0); q.t = q.n * 10; }
+  return q;
+}
+var curNpc = 0;
+function getQuest(p, k) { var key = p.id + (k || 0); if (!S.quests[key]) { S.quests[key] = rollQuest(p, key); store(); } return S.quests[key]; }
+function questDesc(q) {
+  if (q.type === 'meteor') return 'Du fliegst ' + q.t + ' Sekunden mit dem Raumschiff, und ganz viele Meteoriten kommen! Schieß sie ab oder weich aus. Jeder Treffer macht 1000 Schaden.';
+  if (q.type === 'ships') return q.n + ' gemeine Alien-Raumschiffe greifen an! Zerstöre sie alle mit Laser und Raketen.';
+  if (q.type === 'aliens') return q.n + ' gemeine Aliens sind gelandet! Besiege sie alle mit deiner Waffe.';
+  if (q.type === 'kristalle') return 'Sammle ' + q.n + ' leuchtende Kristalle auf diesem Planeten in ' + q.t + ' Sekunden! Die Karte oben rechts zeigt dir, wo sie sind.';
+  return 'Flieg mit dem Raumschiff durch ' + q.n + ' Ringe in ' + q.t + ' Sekunden! Der grüne Pfeil zeigt dir den Weg.';
+}
 
 // ======================= Sound =======================
 var AC = null;
@@ -160,14 +207,16 @@ function enterPlanet(p, pos) {
     if (Math.abs(dx - c) < 330 && Math.abs(dy - c) < 230) continue;
     deco.push({x: dx, y: dy, t: t, s: s});
   }
-  pw = {deco: deco, enemies: [], wild: [], meat: [], bullets: [], pets: [], spawnT: 6,
-        shipPos: {x: c, y: c}, npc: {x: c + 210, y: c - 40},
+  pw = {deco: deco, enemies: [], wild: [], meat: [], bullets: [], pets: [], spawnT: 6, friends: [], crystals: [],
+        shipPos: {x: c, y: c}, npcs: [{x: c + 210, y: c - 40, col: '#ffca28', name: 'Zip'}, {x: c - 230, y: c + 190, col: '#4dd0e1', name: 'Blib'}, {x: c + 260, y: c + 110, col: '#ff8a65', name: 'Quax'}],
         shop: p.home ? {x: c - 240, y: c - 50} : null,
         houses: p.home ? [{x: c - 420, y: c + 150}, {x: c + 380, y: c + 220}, {x: c - 120, y: c + 330}, {x: c + 120, y: c - 280}] : []};
   me.x = pos ? pos.x : c; me.y = pos ? pos.y : c + 140; me.cd = 0;
   for (i = 0; i < p.enemies; i++) spawnEnemy(false);
   if (!p.home && bossReady(p.id)) spawnBoss(p);
   for (i = 0; i < p.dogs; i++) pw.wild.push(makeDog(rnd(150, PW - 150), rnd(150, PW - 150)));
+  if (p.home) { var FC = ['#4fc3f7', '#ffb74d', '#f06292', '#aed581', '#ba68c8', '#fff176', '#4db6ac'];
+    for (i = 0; i < 7; i++) pw.friends.push({x: rnd(300, PW - 300), y: rnd(300, PW - 300), col: FC[i], a: 0, t: 0, wa: 0, ws: 0, walk: 0, say: '', sayT: 0, cool: rnd(0, 3)}); }
   for (i = 0; i < S.pets; i++) pw.pets.push({x: me.x + rnd(-60, 60), y: me.y + rnd(30, 80), hp: 3000, max: 3000, cd: 0, walk: 0, a: 0});
 }
 function spawnBoss(p) {
@@ -177,10 +226,11 @@ function spawnBoss(p) {
 function makeDog(x, y) { return {x: x, y: y, a: 0, t: 0, wa: 0, ws: 0, walk: 0}; }
 
 function spawnEnemy(isQuest) {
-  var x, y, tries = 0;
+  if (P.home && !isQuest) return;
+  var x, y, tries = 0, type = P.types && P.types.length ? pick(P.types) : 'normal', T = ETYPES[type];
   do { x = rnd(100, PW - 100); y = rnd(100, PW - 100); tries++; }
   while (tries < 40 && (Math.hypot(x - PW/2, y - PW/2) < 600 || Math.hypot(x - me.x, y - me.y) < (isQuest ? 420 : 650) || (isQuest && Math.hypot(x - me.x, y - me.y) > 900)));
-  pw.enemies.push({x: x, y: y, hp: 3000, max: 3000, a: 0, cd: rnd(1, 2), t: 0, wa: 0, ws: 0, walk: 0, sd: Math.random() < 0.5 ? 1 : -1, quest: isQuest});
+  pw.enemies.push({x: x, y: y, hp: T.hp, max: T.hp, a: 0, cd: rnd(1, 2), t: 0, wa: 0, ws: 0, walk: 0, sd: Math.random() < 0.5 ? 1 : -1, quest: isQuest, type: type, frozen: 0});
 }
 
 // ======================= Weltraum betreten =======================
@@ -202,7 +252,8 @@ function spawnEnemyShip(isQuest) {
     do { x = rnd(-GAL + 200, GAL - 200); y = rnd(-GAL + 200, GAL - 200); tries++; }
     while (tries < 50 && (Math.hypot(x - ship.x, y - ship.y) < 1300 || Math.hypot(x, y) < 1000));
   }
-  SP.enemies.push({x: x, y: y, vx: 0, vy: 0, a: 0, hp: 3000, max: 3000, cd: rnd(1.5, 2.5), quest: isQuest, wa: rnd(0, 7), sd: Math.random() < 0.5 ? 1 : -1});
+  var r = Math.random(), kind = r < 0.5 ? 'normal' : (r < 0.8 ? 'jaeger' : 'kreuzer'), K = SKINDS[kind];
+  SP.enemies.push({x: x, y: y, vx: 0, vy: 0, a: 0, hp: K.hp, max: K.hp, cd: rnd(1.5, 2.5), quest: isQuest, wa: rnd(0, 7), sd: Math.random() < 0.5 ? 1 : -1, kind: kind});
 }
 
 function spawnMeteor(aimed) {
@@ -290,20 +341,28 @@ function dialog(title, html, btns) {
 function closeDialog() { dlg.classList.add('hide'); paused = false; }
 
 function openQuest() {
-  var q = QUESTS[P.quest];
-  dialog('Quest: ' + q.name, '<p>' + q.desc + '</p><p>Belohnung: <b>5 Münzen 🪙</b></p><p style="opacity:.75;font-size:14px">Wenn du verlierst oder gewinnst, kommst du wieder hierher zurück.</p>',
+  var q = getQuest(P, curNpc);
+  dialog(pw.npcs[curNpc].name + ' sagt: ' + QNAMES[q.type] + '!', '<p>' + questDesc(q) + '</p><p>Belohnung: <b>5 Münzen 🪙</b></p><p style="opacity:.75;font-size:14px">Wenn du verlierst oder gewinnst, kommst du wieder hierher zurück.</p>',
     [{label: "Los geht's!", fn: startQuest}, {label: 'Später', cls: 'grey'}]);
 }
 
+function applyUpgrades() { ship.max = S.up.shield ? 15000 : 10000; if (ship.hp > ship.max) ship.hp = ship.max; }
 function openShop() {
   var h = '<p>Du hast <b>' + S.coins + ' Münzen 🪙</b></p>';
-  ['pistole', 'blaster', 'plasma'].forEach(function(id) {
+  h += '<p style="color:#9dff6b;margin-top:12px"><b>Waffen zu Fuß</b></p>';
+  Object.keys(WEAPONS).forEach(function(id) {
     var w = WEAPONS[id], btn;
     if (S.weapon === id) btn = '<button class="btn grey" disabled>Ausgerüstet</button>';
     else if (S.owned[id]) btn = '<button class="btn" data-eq="' + id + '">Nehmen</button>';
     else btn = '<button class="btn" data-buy="' + id + '"' + (S.coins < w.price ? ' disabled' : '') + '>' + w.price + ' 🪙</button>';
-    h += '<div class="item"><div><b>' + w.name + '</b><br>' + w.dmg + ' Schaden</div>' + btn + '</div>';
+    h += '<div class="item"><div><b>' + w.name + '</b><br>' + (w.n ? w.n + ' × ' : '') + w.dmg + ' Schaden' + (w.info ? ' · ' + w.info : '') + '</div>' + btn + '</div>';
   });
+  h += '<p style="color:#9dff6b;margin-top:12px"><b>Raumschiff</b></p>';
+  Object.keys(UPGRADES).forEach(function(id) {
+    var u = UPGRADES[id], btn = S.up[id] ? '<button class="btn grey" disabled>Eingebaut</button>' : '<button class="btn" data-up="' + id + '"' + (S.coins < u.price ? ' disabled' : '') + '>' + u.price + ' 🪙</button>';
+    h += '<div class="item"><div><b>' + u.name + '</b><br>' + u.info + '</div>' + btn + '</div>';
+  });
+  h += '<p style="color:#9dff6b;margin-top:12px"><b>Sonstiges</b></p>';
   h += '<div class="item"><div><b>Alien-Fleisch 🍖</b><br>Zum Zähmen von Alien-Hunden</div><button class="btn" data-meat="1"' + (S.coins < 3 ? ' disabled' : '') + '>3 🪙</button></div>';
   dialog('🛒 Waffen-Shop', h, [{label: 'Fertig', cls: 'grey'}]);
   var box = document.getElementById('dB');
@@ -311,6 +370,7 @@ function openShop() {
     b.addEventListener('click', function() {
       if (b.dataset.buy) { var w = WEAPONS[b.dataset.buy]; if (S.coins >= w.price) { S.coins -= w.price; S.owned[b.dataset.buy] = true; S.weapon = b.dataset.buy; SFX.coin(); toast(w.name + ' gekauft!'); } }
       else if (b.dataset.eq) { S.weapon = b.dataset.eq; }
+      else if (b.dataset.up) { var u = UPGRADES[b.dataset.up]; if (S.coins >= u.price) { S.coins -= u.price; S.up[b.dataset.up] = true; applyUpgrades(); ship.hp = ship.max; SFX.coin(); toast(u.name + ' eingebaut!'); } }
       else if (b.dataset.meat) { if (S.coins >= 3) { S.coins -= 3; S.meat++; SFX.coin(); } }
       store(); openShop();
     });
@@ -319,15 +379,28 @@ function openShop() {
 
 // ======================= Quests =======================
 function startQuest() {
-  quest = {type: P.quest, planet: P, ret: {x: me.x, y: me.y}, time: 60, left: 0};
+  var q = getQuest(P, curNpc), i;
+  quest = {key: P.id + curNpc, type: q.type, n: q.n, planet: P, ret: {x: me.x, y: me.y}, time: q.t, left: q.n, savedNav: navTarget};
   me.hp = me.max; ship.hp = ship.max;
-  if (quest.type === 'meteor') { enterSpace(P); SP.enemies = []; SP.meteorT = 1.5; toast('Meteoritenschauer! Halte 1 Minute durch!'); }
-  else if (quest.type === 'ships') { enterSpace(P); SP.enemies = []; for (var i = 0; i < 4; i++) spawnEnemyShip(true); toast('Zerstöre die 4 Raumschiffe!'); }
-  else { for (var j = 0; j < 6; j++) spawnEnemy(true); toast('Besiege die 6 gemeinen Aliens!'); }
+  if (q.type === 'meteor') { enterSpace(P); SP.enemies = []; SP.meteorT = 1.5; toast('Meteoritenschauer! Halte ' + q.t + ' Sekunden durch!'); }
+  else if (q.type === 'ships') { enterSpace(P); SP.enemies = []; for (i = 0; i < q.n; i++) spawnEnemyShip(true); toast('Zerstöre die ' + q.n + ' Raumschiffe!'); }
+  else if (q.type === 'aliens') { for (i = 0; i < q.n; i++) spawnEnemy(true); toast('Besiege die ' + q.n + ' gemeinen Aliens!'); }
+  else if (q.type === 'kristalle') {
+    for (i = 0; i < q.n; i++) { var cx, cy, tr = 0; do { cx = rnd(150, PW - 150); cy = rnd(150, PW - 150); tr++; } while (tr < 30 && Math.hypot(cx - me.x, cy - me.y) < 350);
+      pw.crystals.push({x: cx, y: cy}); }
+    toast('Sammle ' + q.n + ' Kristalle!');
+  } else {
+    enterSpace(P); SP.enemies = []; SP.meteorT = 99; quest.rings = []; var rx = ship.x, ry = ship.y, ra = ship.a;
+    for (i = 0; i < q.n; i++) { ra += rnd(-1.1, 1.1); var rd = rnd(450, 650); rx = clamp(rx + Math.cos(ra)*rd, -GAL + 200, GAL - 200); ry = clamp(ry + Math.sin(ra)*rd, -GAL + 200, GAL - 200);
+      quest.rings.push({x: rx, y: ry, r: 0, name: 'Ring ' + (i + 1)}); }
+    quest.idx = 0; navTarget = quest.rings[0]; toast('Flieg durch alle ' + q.n + ' Ringe!');
+  }
 }
 function questEnd(win) {
   var q = quest; quest = null;
   me.hp = me.max; ship.hp = ship.max;
+  if (q.type === 'ringe') navTarget = q.savedNav || null;
+  if (win) { S.lastQ[q.key] = q.type; delete S.quests[q.key]; }
   enterPlanet(q.planet, q.ret);
   if (win) { S.coins += 5; S.done++; store(); SFX.coin();
     dialog('Quest geschafft! 🎉', '<p>Super gemacht! Du bekommst <b>5 Münzen 🪙</b>.</p><p>Du hast jetzt ' + S.coins + ' Münzen.</p>' + (S.coins >= 20 && !S.owned.blaster ? '<p>Flieg nach Hause und kauf dir einen Blaster!</p>' : ''), [{label: 'Weiter'}]); }
@@ -359,9 +432,12 @@ function tame(d) {
 function hurtMe(dmg) { me.hp -= dmg; me.hurtT = 0; shake = 0.25; SFX.hurt(); addText(me.x, me.y - 50, '-' + dmg, '#ff5252'); }
 function hurtShip(dmg) { ship.hp -= dmg; ship.hurtT = 0; shake = 0.35; SFX.hurt(); addText(ship.x, ship.y - 40, '-' + dmg, '#ff5252'); }
 
+function myHouse() { return pw && pw.houses.length ? pw.houses[0] : null; }
 function planetAction() {
+  var hs = P.home && myHouse();
+  if (hs && !quest && Math.hypot(me.x - hs.x, me.y - (hs.y + 20)) < 85) return {label: 'REINGEHEN', fn: enterHouse};
   if (pw.shop && dist(me, pw.shop) < 100) return {label: 'SHOP', fn: openShop};
-  if (!quest && dist(me, pw.npc) < 95) return {label: 'QUEST', fn: openQuest};
+  if (!quest) for (var qn = 0; qn < pw.npcs.length; qn++) if (dist(me, pw.npcs[qn]) < 95) { var qk = qn; return {label: 'QUEST', fn: function() { curNpc = qk; openQuest(); }}; }
   if (S.meat > 0) { var d = nearest(pw.wild, me, 110); if (d) return {label: 'FÜTTERN', fn: function(){ tame(d); }}; }
   if (!quest && dist(me, pw.shipPos) < 120) return {label: 'EINSTEIGEN', fn: board};
   return null;
@@ -372,15 +448,88 @@ function landable() {
   return null;
 }
 
+// ======================= Dein Haus =======================
+var HW = 900, HH = 560, house = {bed: {x: 170, y: 170}, shelf: {x: 730, y: 120}, chest: {x: 720, y: 420}, door: {x: 450, y: 530}};
+function enterHouse() { scene = 'house'; fx = []; texts = []; me.x = 450; me.y = 470; me.a = -Math.PI/2;
+  for (var i = 0; i < pw.pets.length; i++) { pw.pets[i].x = 400 + i*40; pw.pets[i].y = 480; } toast('Willkommen in deinem Haus!'); }
+function leaveHouse() { var hs = myHouse(); scene = 'planet'; fx = []; texts = []; me.x = hs.x; me.y = hs.y + 60;
+  for (var i = 0; i < pw.pets.length; i++) { pw.pets[i].x = me.x + rnd(-50, 50); pw.pets[i].y = me.y + rnd(20, 60); } }
+function houseAction() {
+  if (dist(me, house.door) < 80) return {label: 'RAUSGEHEN', fn: leaveHouse};
+  if (dist(me, house.bed) < 110) return {label: 'SCHLAFEN', fn: function() { me.hp = me.max; ship.hp = ship.max; SFX.tame(); toast('Gut geschlafen! Alle Leben sind wieder voll. 😴'); }};
+  if (dist(me, house.shelf) < 110) return {label: 'POKALE', fn: openTrophies};
+  if (dist(me, house.chest) < 100) return {label: 'WAFFEN', fn: openArmory};
+  return null;
+}
+function openTrophies() {
+  var nb = 0; for (var k in S.bossT) nb++;
+  dialog('🏆 Deine Pokale', '<p>Geschaffte Quests: <b>' + S.done + '</b></p><p>Verschiedene Bosse besiegt: <b>' + nb + '</b></p><p>Münzen: <b>' + S.coins + ' 🪙</b></p><p>Alien-Hunde: <b>' + pw.pets.length + ' 🐕</b></p><p>Waffen: <b>' + Object.keys(S.owned).length + ' von ' + Object.keys(WEAPONS).length + '</b></p>', [{label: 'Schließen'}]);
+}
+function openArmory() {
+  var h = '<p>Welche Waffe willst du nehmen?</p>';
+  Object.keys(WEAPONS).forEach(function(id) { if (!S.owned[id]) return; var w = WEAPONS[id];
+    h += '<div class="item"><div><b>' + w.name + '</b><br>' + w.dmg + ' Schaden</div>' + (S.weapon === id ? '<button class="btn grey" disabled>Ausgerüstet</button>' : '<button class="btn" data-eq="' + id + '">Nehmen</button>') + '</div>'; });
+  dialog('🗄️ Waffenschrank', h, [{label: 'Fertig', cls: 'grey'}]);
+  Array.prototype.forEach.call(document.getElementById('dB').querySelectorAll('button[data-eq]'), function(b) {
+    b.addEventListener('click', function() { S.weapon = b.dataset.eq; store(); openArmory(); }); });
+}
+function updHouse(dt) {
+  var m = moveVec();
+  me.x = clamp(me.x + m.x*220*dt, 60, HW - 60); me.y = clamp(me.y + m.y*220*dt, 130, HH - 20);
+  if (m.l > 0.1) { me.a = Math.atan2(m.y, m.x); me.walk += dt*12*m.l; }
+  me.hp = Math.min(me.max, me.hp + 800*dt);
+  for (var i = 0; i < pw.pets.length; i++) { var p = pw.pets[i], ox = me.x + Math.cos(i*1.4 + 2.2)*70, oy = me.y + 25, d = Math.hypot(ox - p.x, oy - p.y);
+    if (d > 18) { p.a = Math.atan2(oy - p.y, ox - p.x); p.x += Math.cos(p.a)*220*dt; p.y += Math.sin(p.a)*220*dt; p.walk += dt*14; } }
+}
+function drawHouse() {
+  var top = SAFE.t + 80*U, zh = Math.min((W - SAFE.l - SAFE.r - 20) / HW, (H - top - SAFE.b - 10) / HH);
+  ctx.fillStyle = '#120a1e'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(W/2 - HW*zh/2, top); ctx.scale(zh, zh);
+  // Wand und Boden
+  ctx.fillStyle = '#5c6bc0'; ctx.fillRect(0, 0, HW, 110);
+  ctx.fillStyle = '#8d6e63'; ctx.fillRect(0, 110, HW, HH - 110);
+  ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = 2; for (var y = 150; y < HH; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(HW, y); ctx.stroke(); }
+  ctx.strokeStyle = '#3e2723'; ctx.lineWidth = 12; ctx.strokeRect(0, 0, HW, HH);
+  // Fenster mit Sternen
+  ctx.fillStyle = '#0b0630'; rr(380, 18, 140, 74, 37); ctx.fill(); ctx.fillStyle = '#fff';
+  for (var i = 0; i < 12; i++) ctx.fillRect(395 + (i*37 % 110), 30 + (i*23 % 50), 3, 3);
+  ctx.fillStyle = '#ffa060'; ctx.beginPath(); ctx.arc(490, 50, 14, 0, Math.PI*2); ctx.fill();
+  // Teppich
+  ctx.fillStyle = '#ab47bc'; ctx.beginPath(); ctx.ellipse(450, 330, 170, 90, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#ce93d8'; ctx.beginPath(); ctx.ellipse(450, 330, 120, 60, 0, 0, Math.PI*2); ctx.fill();
+  // Bett
+  var b = house.bed; ctx.fillStyle = '#6d4c41'; ctx.fillRect(b.x - 70, b.y - 60, 140, 150); ctx.fillStyle = '#e3f2fd'; ctx.fillRect(b.x - 60, b.y - 50, 120, 40);
+  ctx.fillStyle = '#42a5f5'; ctx.fillRect(b.x - 60, b.y - 5, 120, 85); ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Bett', b.x, b.y + 110);
+  // Pokal-Regal
+  var sh = house.shelf; ctx.fillStyle = '#5d4037'; ctx.fillRect(sh.x - 80, sh.y - 60, 160, 100); ctx.fillStyle = '#3e2723'; ctx.fillRect(sh.x - 80, sh.y - 12, 160, 8);
+  ctx.font = '26px sans-serif'; var nb = 0; for (var k in S.bossT) nb++;
+  var cups = Math.min(5, S.done); for (i = 0; i < cups; i++) ctx.fillText('🏆', sh.x - 56 + i*28, sh.y - 20);
+  for (i = 0; i < Math.min(5, nb); i++) ctx.fillText('👑', sh.x - 56 + i*28, sh.y + 32);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.fillText('Pokale', sh.x, sh.y + 62);
+  // Waffenschrank
+  var ch = house.chest; ctx.fillStyle = '#455a64'; ctx.fillRect(ch.x - 50, ch.y - 70, 100, 100); ctx.fillStyle = '#78909c'; ctx.fillRect(ch.x - 44, ch.y - 64, 42, 88); ctx.fillRect(ch.x + 2, ch.y - 64, 42, 88);
+  ctx.fillStyle = '#fff'; ctx.fillText('Waffenschrank', ch.x, ch.y + 50);
+  // Tür
+  var dr = house.door; ctx.fillStyle = '#4e342e'; ctx.fillRect(dr.x - 40, dr.y - 10, 80, 30); ctx.fillStyle = '#ffeb3b'; ctx.fillText('Tür ⬇', dr.x, dr.y + 8);
+  // Figuren
+  for (i = 0; i < pw.pets.length; i++) drawDog(pw.pets[i].x, pw.pets[i].y, pw.pets[i].a, true, pw.pets[i].walk);
+  drawAlien(me.x, me.y, me.a, '#5be35b', false, me.walk, 1.3);
+  drawWorldCommon();
+  ctx.restore();
+}
+
 // ======================= Knöpfe =======================
 function makeButtons() {
   buttons = [];
   var bx = W - SAFE.r - 78*U, by = H - SAFE.b - 88*U;
   if (scene === 'space') {
-    buttons.push({id: 'laser', x: bx, y: by, r: 46*U, label: 'LASER', sub: '1000', col: '#14b8d6'});
-    buttons.push({id: 'rocket', x: bx - 118*U, y: H - SAFE.b - 62*U, r: 40*U, label: 'RAKETE', sub: '2000', col: '#e8572a', cd: ship.rcd / ROCKET_CD});
+    buttons.push({id: 'laser', x: bx, y: by, r: 46*U, label: 'LASER', sub: S.up.dbl ? '2x1000' : '1000', col: '#14b8d6'});
+    buttons.push({id: 'rocket', x: bx - 118*U, y: H - SAFE.b - 62*U, r: 40*U, label: 'RAKETE', sub: S.up.mega ? '4000' : '2000', col: '#e8572a', cd: ship.rcd / ROCKET_CD});
     var lp = landable();
     if (lp) buttons.push({id: 'land', x: bx - 6*U, y: by - 118*U, r: 38*U, label: 'LANDEN', col: '#2bb24c', ctx: true, press: function(){ land(lp); }});
+  } else if (scene === 'house') {
+    var ha = houseAction();
+    if (ha) buttons.push({id: 'act', x: bx, y: by, r: 46*U, label: ha.label, col: '#2bb24c', ctx: true, press: ha.fn});
   } else {
     buttons.push({id: 'fire', x: bx, y: by, r: 46*U, label: 'SCHIESSEN', sub: String(WEAPONS[S.weapon].dmg), col: '#14b8d6'});
     var act = planetAction();
@@ -391,9 +540,10 @@ function makeButtons() {
 // ======================= Update Planet =======================
 function shootFoot() {
   var w = WEAPONS[S.weapon]; me.cd = w.cd;
-  var t = nearest(pw.enemies, me, 520), a = t ? angTo(me, t) : me.a; me.a = a;
-  var c = Math.cos(a), s = Math.sin(a);
-  pw.bullets.push({x: me.x + c*22, y: me.y - 10 + s*22, vx: c*950, vy: s*950, life: 0.65, dmg: w.dmg, own: 'p', col: w.color});
+  var t = nearest(pw.enemies, me, 560), a = t ? angTo(me, t) : me.a; me.a = a;
+  var n = w.n || 1, sp = w.speed || 950;
+  for (var k = 0; k < n; k++) { var aa = a + (k - (n - 1)/2)*0.2, c = Math.cos(aa), s = Math.sin(aa);
+    pw.bullets.push({x: me.x + c*22, y: me.y - 10 + s*22, vx: c*sp, vy: s*sp, life: 0.7, dmg: w.dmg, own: 'p', col: w.color, freeze: w.freeze, splash: w.splash, big: w.big}); }
   SFX.laser();
 }
 
@@ -415,13 +565,19 @@ function updPlanet(dt) {
         if (e.cd <= 0) { e.cd = rnd(1.4, 2); SFX.enemy();
           for (var q = -1; q <= 1; q++) { var qa = ba + q*0.25; pw.bullets.push({x: e.x + Math.cos(qa)*40, y: e.y - 30 + Math.sin(qa)*40, vx: Math.cos(qa)*480, vy: Math.sin(qa)*480, life: 1.5, dmg: 800, own: 'e', col: '#ff9100', big: true}); } }
       }
-    } else if (td < 480 || e.quest) {
-      var a = angTo(e, tg); e.a = a;
-      if (td > 230) { e.x += Math.cos(a)*115*dt; e.y += Math.sin(a)*115*dt; e.walk += dt*10; }
-      else { e.x += Math.cos(a + Math.PI/2*e.sd)*70*dt; e.y += Math.sin(a + Math.PI/2*e.sd)*70*dt; e.walk += dt*6; if (Math.random() < dt*0.5) e.sd *= -1; }
+    } else if (e.frozen > 0) { e.frozen -= dt;
+    } else if (ETYPES[e.type].blob && (td < ETYPES[e.type].range || e.quest)) {
+      var T = ETYPES[e.type], a = angTo(e, tg); e.a = a;
+      if (td > 30) { e.x += Math.cos(a)*T.speed*dt; e.y += Math.sin(a)*T.speed*dt; e.walk += dt*12; }
       e.cd -= dt;
-      if (e.cd <= 0 && td < 560) { e.cd = rnd(1.2, 2.1);
-        pw.bullets.push({x: e.x + Math.cos(a)*20, y: e.y - 10 + Math.sin(a)*20, vx: Math.cos(a)*520, vy: Math.sin(a)*520, life: 1.2, dmg: 500, own: 'e', col: '#ff3b3b'}); SFX.enemy(); }
+      if (td < 44 && e.cd <= 0) { e.cd = 1; if (tg === me) hurtMe(T.melee); else { tg.hp -= T.melee; addText(tg.x, tg.y - 30, '-' + T.melee, '#ff5252'); } }
+    } else if (!ETYPES[e.type].blob && (td < ETYPES[e.type].range || e.quest)) {
+      var T2 = ETYPES[e.type], a2 = angTo(e, tg); e.a = a2;
+      if (td > T2.keep) { e.x += Math.cos(a2)*T2.speed*dt; e.y += Math.sin(a2)*T2.speed*dt; e.walk += dt*10; }
+      else { e.x += Math.cos(a2 + Math.PI/2*e.sd)*T2.speed*0.6*dt; e.y += Math.sin(a2 + Math.PI/2*e.sd)*T2.speed*0.6*dt; e.walk += dt*6; if (Math.random() < dt*0.5) e.sd *= -1; }
+      e.cd -= dt;
+      if (e.cd <= 0 && td < T2.range + 80) { e.cd = rnd(T2.cd[0], T2.cd[1]);
+        pw.bullets.push({x: e.x + Math.cos(a2)*20, y: e.y - 10 + Math.sin(a2)*20, vx: Math.cos(a2)*T2.bspeed, vy: Math.sin(a2)*T2.bspeed, life: (T2.range + 150) / T2.bspeed, dmg: T2.shoot, own: 'e', col: T2.bcol, big: T2.big}); SFX.enemy(); }
     } else {
       e.t -= dt; if (e.t <= 0) { e.t = rnd(1, 3); e.wa = rnd(0, 7); e.ws = Math.random() < 0.4 ? 0 : 60; }
       e.x += Math.cos(e.wa)*e.ws*dt; e.y += Math.sin(e.wa)*e.ws*dt; if (e.ws) { e.walk += dt*6; e.a = e.wa; }
@@ -447,11 +603,25 @@ function updPlanet(dt) {
     w.x = clamp(w.x + Math.cos(w.wa)*w.ws*dt, 60, PW - 60); w.y = clamp(w.y + Math.sin(w.wa)*w.ws*dt, 60, PW - 60);
     if (w.ws) { w.walk += dt*8; w.a = w.wa; }
   }
+  // nette Aliens (nur Zuhause)
+  var SAYS = ['Hallo! 👋', 'Schönes Raumschiff!', 'Viel Glück!', 'Ich mag Hunde!', 'Willkommen zuhause!', 'Pass auf Meteoriten auf!', 'Hast du schon den Blaster?', 'Zorg ist der beste Planet!'];
+  for (i = 0; i < pw.friends.length; i++) { var fr = pw.friends[i];
+    fr.t -= dt; if (fr.t <= 0) { fr.t = rnd(1.5, 3.5); fr.wa = rnd(0, 7); fr.ws = Math.random() < 0.4 ? 0 : 50; }
+    fr.x = clamp(fr.x + Math.cos(fr.wa)*fr.ws*dt, 80, PW - 80); fr.y = clamp(fr.y + Math.sin(fr.wa)*fr.ws*dt, 80, PW - 80);
+    if (fr.ws) { fr.walk += dt*7; fr.a = fr.wa; }
+    fr.sayT -= dt; fr.cool -= dt;
+    if (fr.cool <= 0 && dist(fr, me) < 130) { fr.say = pick(SAYS); fr.sayT = 2.8; fr.cool = 7; fr.a = angTo(fr, me); }
+  }
   // Schüsse
   for (i = pw.bullets.length - 1; i >= 0; i--) { var b = pw.bullets[i];
     b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt; var hit = false;
     if (b.own === 'p') { for (j = 0; j < pw.enemies.length; j++) { e = pw.enemies[j];
-        if (Math.hypot(b.x - e.x, b.y - (e.y - (e.boss ? 30 : 10))) < (e.boss ? 52 : 26)) { e.hp -= b.dmg; addText(e.x, e.y - 50, '-' + b.dmg, '#ffeb3b'); boom(b.x, b.y, 4, b.col); hit = true; break; } } }
+        var eb = e.type && ETYPES[e.type].big;
+        if (Math.hypot(b.x - e.x, b.y - (e.y - (e.boss ? 30 : eb ? 20 : 10))) < (e.boss ? 52 : eb ? 36 : 26)) { hit = true;
+          if (b.splash) { boom(b.x, b.y, 30); SFX.boom(); for (var sj = 0; sj < pw.enemies.length; sj++) { var se = pw.enemies[sj]; if (dist(se, b) < b.splash + 30) { se.hp -= b.dmg; addText(se.x, se.y - 50, '-' + b.dmg, '#ffeb3b'); } } }
+          else { e.hp -= b.dmg; addText(e.x, e.y - 50, '-' + b.dmg, '#ffeb3b'); boom(b.x, b.y, 4, b.col); }
+          if (b.freeze && !e.boss) e.frozen = b.freeze;
+          break; } } }
     else { if (Math.hypot(b.x - me.x, b.y - (me.y - 10)) < 22) { hurtMe(b.dmg); hit = true; }
       else for (j = 0; j < pw.pets.length; j++) { if (dist(b, pw.pets[j]) < 24) { pw.pets[j].hp -= b.dmg; addText(pw.pets[j].x, pw.pets[j].y - 30, '-' + b.dmg, '#ff5252'); hit = true; break; } } }
     if (hit || b.life <= 0) pw.bullets.splice(i, 1);
@@ -467,6 +637,13 @@ function updPlanet(dt) {
   var normal = 0; for (i = 0; i < pw.enemies.length; i++) if (!pw.enemies[i].quest && !pw.enemies[i].boss) normal++;
   pw.spawnT -= dt; if (pw.spawnT <= 0) { pw.spawnT = 14; if (normal < P.enemies) spawnEnemy(false); }
   // Quest
+  if (quest && quest.type === 'kristalle') {
+    quest.time -= dt;
+    for (i = pw.crystals.length - 1; i >= 0; i--) if (dist(me, pw.crystals[i]) < 45) { addText(pw.crystals[i].x, pw.crystals[i].y - 30, '+1 💎', '#64ffda'); pw.crystals.splice(i, 1); SFX.coin(); }
+    quest.left = pw.crystals.length;
+    if (quest.left === 0) { questEnd(true); return; }
+    if (quest.time <= 0) { questEnd(false); return; }
+  }
   if (quest && quest.type === 'aliens') {
     var left = 0; for (i = 0; i < pw.enemies.length; i++) if (pw.enemies[i].quest) left++;
     quest.left = left; if (left === 0) { questEnd(true); return; }
@@ -476,13 +653,13 @@ function updPlanet(dt) {
 
 // ======================= Update Weltraum =======================
 function fireLaser() {
-  ship.lcd = LASER_CD; var c = Math.cos(ship.a), s = Math.sin(ship.a);
-  SP.bullets.push({x: ship.x + c*30, y: ship.y + s*30, vx: c*1150 + ship.vx, vy: s*1150 + ship.vy, life: 0.8, dmg: 1000, own: 'p', kind: 'laser'});
+  ship.lcd = LASER_CD; var c = Math.cos(ship.a), s = Math.sin(ship.a), offs = S.up.dbl ? [-9, 9] : [0];
+  for (var k = 0; k < offs.length; k++) SP.bullets.push({x: ship.x + c*30 - s*offs[k], y: ship.y + s*30 + c*offs[k], vx: c*1150 + ship.vx, vy: s*1150 + ship.vy, life: 0.8, dmg: 1000, own: 'p', kind: 'laser'});
   SFX.laser();
 }
 function fireRocket() {
   ship.rcd = ROCKET_CD; var c = Math.cos(ship.a), s = Math.sin(ship.a);
-  SP.bullets.push({x: ship.x + c*24, y: ship.y + s*24, vx: c*320 + ship.vx, vy: s*320 + ship.vy, a: ship.a, life: 2.8, dmg: 2000, own: 'p', kind: 'rocket'});
+  SP.bullets.push({x: ship.x + c*24, y: ship.y + s*24, vx: c*320 + ship.vx, vy: s*320 + ship.vy, a: ship.a, life: 2.8, dmg: S.up.mega ? 4000 : 2000, own: 'p', kind: 'rocket'});
   SFX.rocket();
 }
 
@@ -529,12 +706,15 @@ function updSpace(dt) {
     if (d < 1100 || e.quest) {
       var a = angTo(e, ship); e.a = lerpAng(e.a, a, dt*4);
       var tx, ty;
-      if (d > 400) { tx = Math.cos(a)*240; ty = Math.sin(a)*240; }
+      var K = SKINDS[e.kind || 'normal'];
+      if (d > 400) { tx = Math.cos(a)*K.spd; ty = Math.sin(a)*K.spd; }
       else { tx = Math.cos(a + Math.PI/2*e.sd)*170 - Math.cos(a)*(d < 250 ? 120 : 0); ty = Math.sin(a + Math.PI/2*e.sd)*170 - Math.sin(a)*(d < 250 ? 120 : 0); if (Math.random() < dt*0.4) e.sd *= -1; }
       e.vx += (tx - e.vx)*dt*2; e.vy += (ty - e.vy)*dt*2;
       e.cd -= dt;
-      if (e.cd <= 0 && d < 800) { e.cd = rnd(1.1, 1.9);
-        SP.bullets.push({x: e.x + Math.cos(e.a)*26, y: e.y + Math.sin(e.a)*26, vx: Math.cos(e.a)*650, vy: Math.sin(e.a)*650, life: 1.4, dmg: 500, own: 'e', kind: 'laser'}); SFX.enemy(); }
+      if (e.cd <= 0 && d < 800) { e.cd = rnd(K.cd[0], K.cd[1]);
+        for (var kk = 0; kk < K.n; kk++) { var off = (kk - (K.n - 1)/2) * 16, px = -Math.sin(e.a)*off, py = Math.cos(e.a)*off;
+          SP.bullets.push({x: e.x + Math.cos(e.a)*26*K.sc + px, y: e.y + Math.sin(e.a)*26*K.sc + py, vx: Math.cos(e.a)*650, vy: Math.sin(e.a)*650, life: 1.4, dmg: K.dmg, own: 'e', kind: 'laser'}); }
+        SFX.enemy(); }
     } else { e.wa += rnd(-1, 1)*dt; e.vx += (Math.cos(e.wa)*60 - e.vx)*dt; e.vy += (Math.sin(e.wa)*60 - e.vy)*dt; e.a = Math.atan2(e.vy, e.vx); }
     e.x = clamp(e.x + e.vx*dt, -GAL, GAL); e.y = clamp(e.y + e.vy*dt, -GAL, GAL);
   }
@@ -551,20 +731,26 @@ function updSpace(dt) {
     b.x += b.vx*dt; b.y += b.vy*dt; b.life -= dt;
     if (b.own === 'p') {
       for (j = 0; j < SP.meteors.length && !hit; j++) { e = SP.meteors[j]; if (dist(b, e) < e.r + 4) { e.hp -= b.dmg; hit = true; addText(e.x, e.y - e.r - 10, '-' + b.dmg, '#ffeb3b'); } }
-      for (j = 0; j < SP.enemies.length && !hit; j++) { e = SP.enemies[j]; if (dist(b, e) < (e.boss ? 80 : 32)) { e.hp -= b.dmg; hit = true; addText(e.x, e.y - 40, '-' + b.dmg, '#ffeb3b'); } }
+      for (j = 0; j < SP.enemies.length && !hit; j++) { e = SP.enemies[j]; if (dist(b, e) < (e.boss ? 80 : 32*SKINDS[e.kind || 'normal'].sc)) { e.hp -= b.dmg; hit = true; addText(e.x, e.y - 40, '-' + b.dmg, '#ffeb3b'); } }
       if (hit) boom(b.x, b.y, b.kind === 'rocket' ? 14 : 5, b.kind === 'rocket' ? null : '#7ff');
     } else if (dist(b, ship) < 24) { hurtShip(b.dmg); hit = true; boom(b.x, b.y, 5, '#f55'); }
     if (hit || b.life <= 0) SP.bullets.splice(i, 1);
   }
   for (i = SP.meteors.length - 1; i >= 0; i--) if (SP.meteors[i].hp <= 0) { e = SP.meteors[i]; boom(e.x, e.y, 18, '#b0a090'); SFX.boom(); SP.meteors.splice(i, 1); }
   for (i = SP.enemies.length - 1; i >= 0; i--) if (SP.enemies[i].hp <= 0) { e = SP.enemies[i]; boom(e.x, e.y, e.boss ? 60 : 26); if (e.boss) bossReward('mother', e.name); SFX.boom(); addText(e.x, e.y - 50, 'Zerstört!', '#9dff6b'); SP.enemies.splice(i, 1); }
+  if (quest && quest.type === 'ringe') {
+    quest.time -= dt; var rg = quest.rings[quest.idx];
+    if (dist(ship, rg) < 85) { SFX.coin(); boom(rg.x, rg.y, 16, '#9dff6b'); quest.idx++;
+      if (quest.idx >= quest.n) { questEnd(true); return; } navTarget = quest.rings[quest.idx]; }
+    if (quest.time <= 0) { questEnd(false); return; }
+  }
   if (quest && quest.type === 'ships') { var left = 0; for (i = 0; i < SP.enemies.length; i++) if (SP.enemies[i].quest) left++; quest.left = left; if (left === 0) { questEnd(true); return; } }
   if (ship.hp <= 0) die();
 }
 
 function update(dt) {
   time += dt;
-  if (scene === 'planet') updPlanet(dt); else updSpace(dt);
+  if (scene === 'planet') updPlanet(dt); else if (scene === 'house') updHouse(dt); else updSpace(dt);
   for (var i = fx.length - 1; i >= 0; i--) { var p = fx[i]; p.x += p.vx*dt; p.y += p.vy*dt; p.vx *= 0.94; p.vy *= 0.94; p.t -= dt; if (p.t <= 0) fx.splice(i, 1); }
   for (i = texts.length - 1; i >= 0; i--) { texts[i].t -= dt; texts[i].y -= 40*dt; if (texts[i].t <= 0) texts.splice(i, 1); }
   if (toastT > 0) toastT -= dt;
@@ -596,6 +782,14 @@ function drawAlien(x, y, a, body, evil, walk, s) {
   ctx.restore();
   ctx.restore();
 }
+function drawSlime(x, y, walk, col) {
+  var sq = Math.sin(walk)*3;
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x, y + 4, 22, 6, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y - 12 - sq/2, 22 + sq, 18 - sq, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(x - 8, y - 20, 6, 4, -0.5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(x - 7, y - 14, 4, 0, Math.PI*2); ctx.arc(x + 7, y - 14, 4, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 12, y - 22); ctx.lineTo(x - 3, y - 18); ctx.moveTo(x + 12, y - 22); ctx.lineTo(x + 3, y - 18); ctx.stroke();
+}
 function drawDog(x, y, a, pet, walk) {
   var flip = Math.cos(a) < 0 ? -1 : 1, lw = Math.sin(walk)*4;
   ctx.save(); ctx.translate(x, y); ctx.scale(flip, 1);
@@ -625,10 +819,10 @@ function drawShip(x, y, a, s, thrust, hurt) {
   ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.ellipse(12, -2, 3, 1.6, 0, 0, Math.PI*2); ctx.fill();
   ctx.restore();
 }
-function drawSaucer(x, y, a) {
+function drawSaucer(x, y, a, c1, c2) {
   ctx.save(); ctx.translate(x, y);
-  ctx.fillStyle = '#9c1d1d'; ctx.beginPath(); ctx.ellipse(0, 4, 30, 11, 0, 0, Math.PI*2); ctx.fill();
-  ctx.fillStyle = '#d84343'; ctx.beginPath(); ctx.ellipse(0, 0, 30, 10, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = c1 || '#9c1d1d'; ctx.beginPath(); ctx.ellipse(0, 4, 30, 11, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = c2 || '#d84343'; ctx.beginPath(); ctx.ellipse(0, 0, 30, 10, 0, 0, Math.PI*2); ctx.fill();
   ctx.fillStyle = 'rgba(160,255,160,.8)'; ctx.beginPath(); ctx.ellipse(0, -6, 13, 10, 0, Math.PI, 0); ctx.fill();
   ctx.fillStyle = '#300'; ctx.beginPath(); ctx.arc(-4, -8, 2, 0, Math.PI*2); ctx.arc(4, -8, 2, 0, Math.PI*2); ctx.fill();
   for (var i = 0; i < 5; i++) { ctx.fillStyle = ((time*4 + i)|0) % 2 ? '#ffeb3b' : '#ff9800'; ctx.beginPath(); ctx.arc(-20 + i*10, 3, 2.5, 0, Math.PI*2); ctx.fill(); }
@@ -691,6 +885,7 @@ function drawPlanet() {
   ctx.strokeStyle = 'rgba(255,235,59,.6)'; ctx.lineWidth = 4; ctx.setLineDash([12, 10]); ctx.beginPath(); ctx.arc(sp.x, sp.y, 75, 0, Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
   drawShip(sp.x, sp.y, -Math.PI/2, 1.7, 0, false);
   // Häuser
+  if (pw.houses.length) { var mh = pw.houses[0]; ctx.fillStyle = '#ffeb3b'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🏠 Dein Haus', mh.x, mh.y - 62); }
   for (i = 0; i < pw.houses.length; i++) { var h = pw.houses[i];
     ctx.fillStyle = '#b7c7d9'; ctx.beginPath(); ctx.arc(h.x, h.y, 48, Math.PI, 0); ctx.fill(); ctx.fillRect(h.x - 48, h.y, 96, 10);
     ctx.fillStyle = '#5c6bc0'; rr(h.x - 13, h.y - 30, 26, 40, 10); ctx.fill();
@@ -700,9 +895,14 @@ function drawPlanet() {
     ctx.fillStyle = '#ffeb3b'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('SHOP', s.x, s.y - 30);
     ctx.fillStyle = '#3e2723'; ctx.fillRect(s.x - 14, s.y - 18, 28, 28); }
   // Quest-Alien
-  var n = pw.npc; drawAlien(n.x, n.y, Math.PI, '#ffca28', false, 0, 1.1);
-  if (!quest) { var bob = Math.sin(time*4)*4; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(n.x, n.y - 82 + bob, 14, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#e53935'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', n.x, n.y - 74 + bob); }
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Quest', n.x, n.y + 30);
+  for (var qn = 0; qn < pw.npcs.length; qn++) { var n = pw.npcs[qn]; drawAlien(n.x, n.y, Math.PI, n.col, false, 0, 1.1);
+    if (!quest) { var bob = Math.sin(time*4 + qn)*4; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(n.x, n.y - 82 + bob, 14, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#e53935'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', n.x, n.y - 74 + bob); }
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(n.name + ': ' + QNAMES[getQuest(P, qn).type], n.x, n.y + 30); }
+  // Kristalle
+  for (i = 0; i < pw.crystals.length; i++) { var cr = pw.crystals[i], cb = Math.sin(time*4 + i)*4;
+    ctx.fillStyle = 'rgba(100,255,218,.3)'; ctx.beginPath(); ctx.arc(cr.x, cr.y - 14 + cb, 26, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#64ffda'; ctx.beginPath(); ctx.moveTo(cr.x, cr.y - 40 + cb); ctx.lineTo(cr.x + 12, cr.y - 14 + cb); ctx.lineTo(cr.x, cr.y + 8 + cb); ctx.lineTo(cr.x - 12, cr.y - 14 + cb); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.moveTo(cr.x, cr.y - 40 + cb); ctx.lineTo(cr.x + 4, cr.y - 14 + cb); ctx.lineTo(cr.x, cr.y - 2 + cb); ctx.fill(); }
   // Fleisch
   for (i = 0; i < pw.meat.length; i++) { var mt = pw.meat[i], my = mt.y - 8 - Math.abs(Math.sin(mt.t*3))*6; ctx.font = '22px sans-serif'; ctx.fillText('🍖', mt.x, my); }
   // Figuren nach y sortiert
@@ -710,6 +910,7 @@ function drawPlanet() {
   for (i = 0; i < pw.wild.length; i++) list.push({y: pw.wild[i].y, f: drawDog, o: pw.wild[i], pet: false});
   for (i = 0; i < pw.pets.length; i++) list.push({y: pw.pets[i].y, f: drawDog, o: pw.pets[i], pet: true});
   for (i = 0; i < pw.enemies.length; i++) list.push({y: pw.enemies[i].y, enemy: true, o: pw.enemies[i]});
+  for (i = 0; i < pw.friends.length; i++) list.push({y: pw.friends[i].y, friend: true, o: pw.friends[i]});
   list.push({y: me.y, isMe: true, o: me});
   list.sort(function(a, b){ return a.y - b.y; });
   for (i = 0; i < list.length; i++) { var L = list[i], o = L.o;
@@ -717,7 +918,14 @@ function drawPlanet() {
     else if (L.enemy && o.boss) { drawAlien(o.x, o.y, o.a, '#d32f2f', true, o.walk, 2.3);
       ctx.font = '30px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('👑', o.x, o.y - 125);
       hpBar(o.x, o.y - 160, 110, o.hp, o.max, '#ff9100'); ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif'; ctx.fillText(o.name + ' · ' + Math.ceil(o.hp), o.x, o.y - 166); }
-    else if (L.enemy) { drawAlien(o.x, o.y, o.a, o.quest ? '#c2185b' : '#8e24aa', true, o.walk, 1.1); hpBar(o.x, o.y - 70, 44, o.hp, o.max); }
+    else if (L.enemy) { var ET = ETYPES[o.type || 'normal'];
+      if (ET.blob) drawSlime(o.x, o.y, o.walk, ET.col); else drawAlien(o.x, o.y, o.a, ET.col, true, o.walk, ET.scale);
+      if (o.frozen > 0) { ctx.fillStyle = 'rgba(160,220,255,.5)'; ctx.beginPath(); ctx.ellipse(o.x, o.y - 20*(ET.scale || 1), 26*(ET.scale || 1), 40*(ET.scale || 1), 0, 0, Math.PI*2); ctx.fill(); }
+      var hy = ET.blob ? 45 : 70*(ET.scale || 1)/1.1; hpBar(o.x, o.y - hy, ET.big ? 60 : 44, o.hp, o.max);
+      if (o.quest) { ctx.fillStyle = '#ff1744'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', o.x, o.y - hy - 6); } }
+    else if (L.friend) { drawAlien(o.x, o.y, o.a, o.col, false, o.walk, 1.05);
+      if (o.sayT > 0) { ctx.font = 'bold 14px sans-serif'; var sw = ctx.measureText(o.say).width + 16; ctx.fillStyle = '#fff'; rr(o.x - sw/2, o.y - 92, sw, 26, 10); ctx.fill();
+        ctx.fillStyle = '#222'; ctx.textAlign = 'center'; ctx.fillText(o.say, o.x, o.y - 74); } }
     else { drawDog(o.x, o.y, o.a, L.pet, o.walk); if (L.pet) hpBar(o.x, o.y - 50, 34, o.hp, o.max, '#26c6da'); }
   }
   // Schüsse
@@ -741,6 +949,9 @@ function drawSpace() {
     if (p.x + p.r*1.7 < cam.x || p.x - p.r*1.7 > cam.x + vw || p.y + p.r < cam.y || p.y - p.r > cam.y + vh) continue;
     drawPlanetBall(p, p.x, p.y, p.r);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(p.name, p.x, p.y + p.r + 34); }
+  if (quest && quest.type === 'ringe') for (i = quest.idx; i < quest.rings.length; i++) { var rgg = quest.rings[i], cur = i === quest.idx;
+    ctx.strokeStyle = cur ? '#9dff6b' : 'rgba(157,255,107,.3)'; ctx.lineWidth = cur ? 10 : 5; ctx.beginPath(); ctx.arc(rgg.x, rgg.y, 75 + (cur ? Math.sin(time*6)*5 : 0), 0, Math.PI*2); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(i + 1), rgg.x, rgg.y + 8); }
   for (i = 0; i < SP.meteors.length; i++) { e = SP.meteors[i];
     ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.rot); ctx.fillStyle = '#7a6a5a'; ctx.beginPath();
     for (var k = 0; k < e.pts.length; k++) { var a = k/e.pts.length*Math.PI*2; ctx.lineTo(Math.cos(a)*e.pts[k], Math.sin(a)*e.pts[k]); }
@@ -751,7 +962,7 @@ function drawSpace() {
       ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.a); ctx.strokeStyle = 'rgba(255,145,0,.6)'; ctx.lineWidth = 4; ctx.setLineDash([16, 12]); ctx.beginPath(); ctx.arc(0, 0, 100, 0, Math.PI*2); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
       ctx.font = '34px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('👑', e.x, e.y - 70);
       hpBar(e.x, e.y - 125, 160, e.hp, e.max, '#ff9100'); ctx.fillStyle = '#fff'; ctx.font = 'bold 18px sans-serif'; ctx.fillText(e.name + ' · ' + Math.ceil(e.hp), e.x, e.y - 132); }
-    else { drawSaucer(e.x, e.y, e.a); hpBar(e.x, e.y - 30, 50, e.hp, e.max); } }
+    else { var KD = SKINDS[e.kind || 'normal']; ctx.save(); ctx.translate(e.x, e.y); ctx.scale(KD.sc, KD.sc); drawSaucer(0, 0, e.a, KD.c1, KD.c2); ctx.restore(); hpBar(e.x, e.y - 30*KD.sc, 50*KD.sc, e.hp, e.max); } }
   ctx.lineCap = 'round';
   for (i = 0; i < SP.bullets.length; i++) { var b = SP.bullets[i];
     if (b.kind === 'rocket') { ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.a); ctx.fillStyle = '#eee'; ctx.fillRect(-9, -3.5, 16, 7); ctx.fillStyle = '#e53935'; ctx.beginPath(); ctx.moveTo(7, -3.5); ctx.lineTo(13, 0); ctx.lineTo(7, 3.5); ctx.fill(); ctx.fillStyle = '#ff9800'; ctx.beginPath(); ctx.moveTo(-9, -3); ctx.lineTo(-17 - Math.random()*6, 0); ctx.lineTo(-9, 3); ctx.fill(); ctx.restore(); }
@@ -776,12 +987,14 @@ function drawHUD() {
   ctx.fillStyle = '#333'; ctx.fillRect(x + 8, y + 12 + f, bw, 10*U);
   ctx.fillStyle = hp / mx > 0.3 ? '#4caf50' : '#f44336'; ctx.fillRect(x + 8, y + 12 + f, bw * clamp(hp/mx, 0, 1), 10*U);
   ctx.fillStyle = '#fff'; ctx.font = 'bold ' + (f*1.05|0) + 'px sans-serif';
-  ctx.fillText('🪙 ' + S.coins + '   🍖 ' + S.meat + '   🐕 ' + (scene === 'planet' ? pw.pets.length : S.pets), x + 8, y + 30*U + f + 6);
+  ctx.fillText('🪙 ' + S.coins + '   🍖 ' + S.meat + '   🐕 ' + (scene !== 'space' ? pw.pets.length : S.pets), x + 8, y + 30*U + f + 6);
   ctx.font = (f*0.9|0) + 'px sans-serif'; ctx.fillStyle = '#bde';
-  ctx.fillText(isShip ? 'Laser 1000 · Rakete 2000' : WEAPONS[S.weapon].name + ' · ' + WEAPONS[S.weapon].dmg + ' Schaden', x + 8, y + 48*U + f + 6);
+  ctx.fillText(isShip ? (S.up.dbl ? 'Doppel-Laser' : 'Laser 1000') + ' · Rakete ' + (S.up.mega ? 4000 : 2000) : WEAPONS[S.weapon].name + ' · ' + WEAPONS[S.weapon].dmg + ' Schaden', x + 8, y + 48*U + f + 6);
 
   // Quest-Anzeige
-  if (quest) { var txt = QUESTS[quest.type].name + ': ' + (quest.type === 'meteor' ? 'noch ' + Math.ceil(quest.time) + ' s' : 'noch ' + quest.left + ' Gegner');
+  if (quest) { var qt = quest.type, txt = QNAMES[qt] + ': ' + (qt === 'meteor' ? 'noch ' + Math.ceil(quest.time) + ' s' :
+      qt === 'kristalle' ? 'noch ' + quest.left + ' Kristalle · ' + Math.ceil(quest.time) + ' s' :
+      qt === 'ringe' ? 'Ring ' + (quest.idx + 1) + ' von ' + quest.n + ' · ' + Math.ceil(quest.time) + ' s' : 'noch ' + quest.left + ' Gegner');
     ctx.font = 'bold ' + (16*U|0) + 'px sans-serif'; var tw = ctx.measureText(txt).width + 24;
     ctx.fillStyle = 'rgba(180,20,60,.8)'; rr(W/2 - tw/2, SAFE.t + 10, tw, 30*U, 10); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(txt, W/2, SAFE.t + 10 + 21*U); }
@@ -832,9 +1045,11 @@ function drawMini() {
     var s2 = m.w / PW;
     ctx.fillStyle = P.ground; ctx.fillRect(m.x, m.y, m.w, m.h);
     ctx.fillStyle = '#90caf9'; ctx.fillRect(m.x + pw.shipPos.x*s2 - 4, m.y + pw.shipPos.y*s2 - 4, 8, 8);
-    ctx.fillStyle = '#ffca28'; ctx.fillRect(m.x + pw.npc.x*s2 - 2.5, m.y + pw.npc.y*s2 - 2.5, 5, 5);
+    ctx.fillStyle = '#ffca28'; for (i = 0; i < pw.npcs.length; i++) ctx.fillRect(m.x + pw.npcs[i].x*s2 - 2.5, m.y + pw.npcs[i].y*s2 - 2.5, 5, 5);
     if (pw.shop) { ctx.fillStyle = '#e53935'; ctx.fillRect(m.x + pw.shop.x*s2 - 3, m.y + pw.shop.y*s2 - 3, 6, 6); }
     for (i = 0; i < pw.enemies.length; i++) { var be = pw.enemies[i], bz = be.boss ? 8 : 3; ctx.fillStyle = be.boss ? '#ff9100' : '#ff4081'; ctx.fillRect(m.x + be.x*s2 - bz/2, m.y + be.y*s2 - bz/2, bz, bz); }
+    ctx.fillStyle = '#64ffda'; for (i = 0; i < pw.crystals.length; i++) ctx.fillRect(m.x + pw.crystals[i].x*s2 - 3, m.y + pw.crystals[i].y*s2 - 3, 6, 6);
+    ctx.fillStyle = '#80deea'; for (i = 0; i < pw.friends.length; i++) ctx.fillRect(m.x + pw.friends[i].x*s2 - 1.5, m.y + pw.friends[i].y*s2 - 1.5, 3, 3);
     ctx.fillStyle = '#b39ddb'; for (i = 0; i < pw.wild.length; i++) ctx.fillRect(m.x + pw.wild[i].x*s2 - 1.5, m.y + pw.wild[i].y*s2 - 1.5, 3, 3);
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(m.x + me.x*s2, m.y + me.y*s2, 3.5, 0, Math.PI*2); ctx.fill();
   }
@@ -862,7 +1077,7 @@ function drawMap() {
     drawPlanetBall(p, px, py, r);
     if (navTarget === p) { ctx.strokeStyle = '#9dff6b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(px, py, r + 7 + Math.sin(time*5)*2, 0, Math.PI*2); ctx.stroke(); }
     ctx.fillStyle = '#fff'; ctx.font = 'bold ' + (12*U|0) + 'px sans-serif'; ctx.fillText(p.name, px, py + r + 15*U);
-    ctx.font = (10*U|0) + 'px sans-serif'; ctx.fillStyle = '#ffca28'; ctx.fillText((p.home ? '🏠 Shop · ' : '') + '❗ ' + QUESTS[p.quest].name, px, py + r + 28*U);
+    ctx.font = (10*U|0) + 'px sans-serif'; ctx.fillStyle = '#ffca28'; ctx.fillText((p.home ? '🏠 Shop · ' : '') + '❗ 3 Quests', px, py + r + 28*U);
     if (!p.home) { ctx.fillStyle = bossReady(p.id) ? '#ff9100' : '#777'; ctx.fillText(bossReady(p.id) ? '👑 Boss: 10 🪙' : '👑 Boss kommt bald', px, py + r + 41*U); } }
   var mox = g.cx + MOTHER.x*g.sc, moy = g.cy + MOTHER.y*g.sc;
   ctx.font = (18*U|0) + 'px sans-serif'; ctx.fillText('🛸', mox, moy + 6); ctx.font = 'bold ' + (10*U|0) + 'px sans-serif'; ctx.fillStyle = bossReady('mother') ? '#ff9100' : '#777';
@@ -885,12 +1100,13 @@ function frame(t) {
   if (!paused && !mapOpen) update(dt); else time += dt;
   makeButtons();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  if (scene === 'planet') drawPlanet(); else drawSpace();
+  if (scene === 'planet') drawPlanet(); else if (scene === 'house') drawHouse(); else drawSpace();
   drawHUD();
   if (mapOpen) drawMap();
 }
 
 resize();
+applyUpgrades(); ship.hp = ship.max;
 enterPlanet(PLANETS[0]);
 dialog('👽 Alien Weltraum-Abenteuer 🚀',
   '<p>Du bist ein Alien und wohnst auf dem Planeten <b>Zorg</b>.</p>' +
