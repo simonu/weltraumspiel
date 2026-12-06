@@ -1,0 +1,49 @@
+name: iPod-App bauen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: App bauen (ohne Signatur, Sideloadly signiert spaeter)
+        run: |
+          xcodebuild \
+            -project Weltraumspiel.xcodeproj \
+            -target Weltraumspiel \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build
+
+      - name: IPA-Datei packen
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/Weltraumspiel.app Payload/
+          zip -qr Weltraumspiel.ipa Payload
+          ls -lh Weltraumspiel.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Weltraumspiel-ipa
+          path: Weltraumspiel.ipa
+
+      - name: IPA in den Zweig "ipa" legen (zum einfachen Herunterladen)
+        run: |
+          mkdir out && cp Weltraumspiel.ipa out/
+          cd out
+          git init -q -b ipa
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add Weltraumspiel.ipa
+          git commit -qm "Weltraumspiel.ipa aus ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ipa
