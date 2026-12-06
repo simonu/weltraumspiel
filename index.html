@@ -223,7 +223,7 @@ function spawnBoss(p) {
   var R2 = rng(p.seed + 5), bx = R2() < 0.5 ? 300 : PW - 300, by = R2() < 0.5 ? 300 : PW - 300;
   pw.enemies.push({x: bx, y: by, hp: 20000, max: 20000, a: 0, cd: 2, t: 0, wa: 0, ws: 0, walk: 0, sd: 1, quest: false, boss: true, name: 'Boss ' + ['Grimzor', 'Kraxxo', 'Morgul', 'Zyrak'][p.seed % 4]});
 }
-function makeDog(x, y) { return {x: x, y: y, a: 0, t: 0, wa: 0, ws: 0, walk: 0}; }
+function makeDog(x, y) { return {x: x, y: y, a: 0, t: 0, wa: 0, ws: 0, walk: 0, need: 1 + ((Math.random()*5)|0), fed: 0}; }
 
 function spawnEnemy(isQuest) {
   if (P.home && !isQuest) return;
@@ -423,7 +423,9 @@ function land(p) {
 }
 function tame(d) {
   if (S.meat <= 0) return;
-  S.meat--; pw.wild.splice(pw.wild.indexOf(d), 1);
+  S.meat--; d.fed++; SFX.coin();
+  if (d.fed < d.need) { addText(d.x, d.y - 40, '🍖 ' + d.fed + ' / ' + d.need, '#ffcc80'); toast('Noch ' + (d.need - d.fed) + ' Fleisch, dann ist er zahm!'); store(); return; }
+  pw.wild.splice(pw.wild.indexOf(d), 1);
   pw.pets.push({x: d.x, y: d.y, hp: 3000, max: 3000, cd: 0, walk: 0, a: 0});
   S.pets = pw.pets.length; store(); SFX.tame();
   addText(d.x, d.y - 40, '❤️ Gezähmt!', '#ff8ad8');
@@ -438,6 +440,8 @@ function planetAction() {
   if (hs && !quest && Math.hypot(me.x - hs.x, me.y - (hs.y + 20)) < 85) return {label: 'REINGEHEN', fn: enterHouse};
   if (pw.shop && dist(me, pw.shop) < 100) return {label: 'SHOP', fn: openShop};
   if (!quest) for (var qn = 0; qn < pw.npcs.length; qn++) if (dist(me, pw.npcs[qn]) < 95) { var qk = qn; return {label: 'QUEST', fn: function() { curNpc = qk; openQuest(); }}; }
+  if (S.meat > 0) { var hp = null; for (var pi = 0; pi < pw.pets.length; pi++) if (pw.pets[pi].hp < pw.pets[pi].max && dist(me, pw.pets[pi]) < 110) { hp = pw.pets[pi]; break; }
+    if (hp) return {label: 'HEILEN', fn: function(){ S.meat--; hp.hp = hp.max; store(); SFX.tame(); addText(hp.x, hp.y - 40, '💚 Geheilt!', '#9dff6b'); }}; }
   if (S.meat > 0) { var d = nearest(pw.wild, me, 110); if (d) return {label: 'FÜTTERN', fn: function(){ tame(d); }}; }
   if (!quest && dist(me, pw.shipPos) < 120) return {label: 'EINSTEIGEN', fn: board};
   return null;
@@ -926,7 +930,8 @@ function drawPlanet() {
     else if (L.friend) { drawAlien(o.x, o.y, o.a, o.col, false, o.walk, 1.05);
       if (o.sayT > 0) { ctx.font = 'bold 14px sans-serif'; var sw = ctx.measureText(o.say).width + 16; ctx.fillStyle = '#fff'; rr(o.x - sw/2, o.y - 92, sw, 26, 10); ctx.fill();
         ctx.fillStyle = '#222'; ctx.textAlign = 'center'; ctx.fillText(o.say, o.x, o.y - 74); } }
-    else { drawDog(o.x, o.y, o.a, L.pet, o.walk); if (L.pet) hpBar(o.x, o.y - 50, 34, o.hp, o.max, '#26c6da'); }
+    else { drawDog(o.x, o.y, o.a, L.pet, o.walk); if (L.pet) hpBar(o.x, o.y - 50, 34, o.hp, o.max, '#26c6da');
+      else if (o.need) { ctx.fillStyle = '#ffcc80'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🍖 ' + o.fed + ' / ' + o.need, o.x, o.y - 40); } }
   }
   // Schüsse
   ctx.lineCap = 'round';
@@ -1112,7 +1117,7 @@ dialog('👽 Alien Weltraum-Abenteuer 🚀',
   '<p>Du bist ein Alien und wohnst auf dem Planeten <b>Zorg</b>.</p>' +
   '<p>🕹️ <b>Links</b>: Joystick (Finger auf die linke Seite)<br>🔫 <b>Rechts</b>: Schießen und Aktions-Knopf</p>' +
   '<p>🚀 Geh zu deinem Raumschiff und drück <b>EINSTEIGEN</b>.<br>🗺️ Oben rechts ist die <b>Karte</b> – tipp drauf!</p>' +
-  '<p>❗ Quests geben <b>5 Münzen</b>. 👑 Bosse geben <b>10 Münzen</b>! Im Shop gibt es den <b>Blaster</b> für 20 Münzen.<br>🍖 Besiegte Aliens lassen Fleisch fallen – damit zähmst du Alien-Hunde!</p>' +
+  '<p>❗ Quests geben <b>5 Münzen</b>. 👑 Bosse geben <b>10 Münzen</b>! Im Shop gibt es den <b>Blaster</b> für 20 Münzen.<br>🍖 Besiegte Aliens lassen Fleisch fallen. Ein Alien-Hund braucht 1 bis 5 Fleisch, bis er zahm ist. Mit Fleisch heilst du auch deine Hunde!</p>' +
   '<p style="font-size:13px;opacity:.7">Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ drücken, dann läuft das Spiel im Vollbild.</p>',
   [{label: S.done || S.coins ? 'Weiterspielen' : 'Spielen!'}]);
 requestAnimationFrame(frame);
