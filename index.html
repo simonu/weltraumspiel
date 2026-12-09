@@ -43,8 +43,8 @@ canvas{position:fixed;left:0;top:0;width:100%;height:100%;touch-action:none;disp
 // ======================= Grundlagen =======================
 var cv = document.getElementById('c'), ctx = cv.getContext('2d');
 var W = 0, H = 0, DPR = 1, U = 1, Z = 1, SAFE = {t:0, r:0, b:0, l:0};
-var PW = 2400;          // Größe einer Planetenoberfläche
-var GAL = 4300;         // Größe der Galaxie (von -GAL bis +GAL)
+var PW = 3600;          // Größe einer Planetenoberfläche
+var GAL = 6000;         // Größe der Galaxie (von -GAL bis +GAL)
 var ROCKET_CD = 2.5, LASER_CD = 0.22;
 
 function resize() {
@@ -80,13 +80,15 @@ if (!S.bossT) S.bossT = {};
 if (!S.quests) S.quests = {};
 if (!S.lastQ) S.lastQ = {};
 if (!S.owned) S.owned = {pistole: true};
+if (S.pets > 5) S.pets = 5;
 var BOSS_RESPAWN = 120000; // 2 Minuten bis ein Boss wiederkommt
 function bossReady(id) { return !S.bossT[id] || Date.now() - S.bossT[id] > BOSS_RESPAWN; }
 function bossReward(id, name) {
   S.coins += 10; S.bossT[id] = Date.now(); store(); SFX.coin();
   dialog('Boss besiegt! 🏆', '<p>Du hast <b>' + name + '</b> besiegt!</p><p>Du bekommst <b>10 Münzen 🪙</b>. Jetzt hast du ' + S.coins + ' Münzen.</p><p style="opacity:.75;font-size:14px">Der Boss kommt in 2 Minuten wieder.</p>', [{label: 'Juhu!'}]);
 }
-var MOTHER = {x: 3700, y: -3600};
+var MOTHER = {x: 5150, y: -5050};
+var MAX_PETS = 5;
 function store() { var js = JSON.stringify(S); try { localStorage.setItem(SAVE_KEY, js); } catch (e) {} if (NATIVE) { try { window.webkit.messageHandlers.save.postMessage(js); } catch (e) {} } }
 
 var WEAPONS = {
@@ -131,6 +133,8 @@ var PLANETS = [
   {id:'nyx',  name:'Nyxor', x:-3800, y:-500, r:220, c1:'#b0b8f0', c2:'#1a237e', ground:'#1c1f3a', deco:'#5c6bc0', seed:88, enemies:8, dogs:3, ring:true, types:['scharf','panzer','schleim','normal']},
   {id:'gift', name:'Toxar', x:-900, y:3700, r:190, c1:'#e6ff80', c2:'#558b2f', ground:'#3d4a1a', deco:'#aeea00', seed:99, enemies:7, dogs:3, types:['schleim','panzer']}
 ];
+// Mehr Platz: Galaxie 1,4-mal so groß, Planeten mit mehr Gegnern und Hunden
+PLANETS.forEach(function(p) { p.x *= 1.4; p.y *= 1.4; if (!p.home) { p.enemies = Math.round(p.enemies * 1.6); p.dogs += 2; } });
 // Quests wechseln: jeder Planet bekommt eine zufällige Quest, nach dem Gewinnen eine neue.
 var QNAMES = {meteor: 'Meteoritenschauer', ships: 'Raumschiff-Angriff', aliens: 'Alien-Invasion', kristalle: 'Kristall-Jagd', ringe: 'Ring-Rennen'};
 function rollQuest(p, key) {
@@ -202,21 +206,21 @@ function enterPlanet(p, pos) {
   if (scene === 'planet') leavePlanet();
   scene = 'planet'; P = p; fx = []; texts = [];
   var R = rng(p.seed), deco = [], c = PW/2;
-  for (var i = 0; i < 170; i++) {
+  for (var i = 0; i < 380; i++) {
     var dx = R()*PW, dy = R()*PW, t = (R()*4)|0, s = 8 + R()*24;
     if (Math.abs(dx - c) < 330 && Math.abs(dy - c) < 230) continue;
     deco.push({x: dx, y: dy, t: t, s: s});
   }
-  pw = {deco: deco, enemies: [], wild: [], meat: [], bullets: [], pets: [], spawnT: 6, friends: [], crystals: [],
+  pw = {deco: deco, enemies: [], wild: [], meat: [], bullets: [], pets: [], spawnT: 6, friends: [], crystals: [], camps: [], gAlert: {},
         shipPos: {x: c, y: c}, npcs: [{x: c + 210, y: c - 40, col: '#ffca28', name: 'Zip'}, {x: c - 230, y: c + 190, col: '#4dd0e1', name: 'Blib'}, {x: c + 260, y: c + 110, col: '#ff8a65', name: 'Quax'}],
         shop: p.home ? {x: c - 240, y: c - 50} : null,
         houses: p.home ? [{x: c - 420, y: c + 150}, {x: c + 380, y: c + 220}, {x: c - 120, y: c + 330}, {x: c + 120, y: c - 280}] : []};
   me.x = pos ? pos.x : c; me.y = pos ? pos.y : c + 140; me.cd = 0;
-  for (i = 0; i < p.enemies; i++) spawnEnemy(false);
+  while (pw.enemies.length < p.enemies) spawnGroup(false, 2 + ((Math.random()*3)|0));
   if (!p.home && bossReady(p.id)) spawnBoss(p);
   for (i = 0; i < p.dogs; i++) pw.wild.push(makeDog(rnd(150, PW - 150), rnd(150, PW - 150)));
   if (p.home) { var FC = ['#4fc3f7', '#ffb74d', '#f06292', '#aed581', '#ba68c8', '#fff176', '#4db6ac'];
-    for (i = 0; i < 7; i++) pw.friends.push({x: rnd(300, PW - 300), y: rnd(300, PW - 300), col: FC[i], a: 0, t: 0, wa: 0, ws: 0, walk: 0, say: '', sayT: 0, cool: rnd(0, 3)}); }
+    for (i = 0; i < 10; i++) pw.friends.push({x: rnd(300, PW - 300), y: rnd(300, PW - 300), col: FC[i % FC.length], a: 0, t: 0, wa: 0, ws: 0, walk: 0, say: '', sayT: 0, cool: rnd(0, 3)}); }
   for (i = 0; i < S.pets; i++) pw.pets.push({x: me.x + rnd(-60, 60), y: me.y + rnd(30, 80), hp: 3000, max: 3000, cd: 0, walk: 0, a: 0});
 }
 function spawnBoss(p) {
@@ -225,13 +229,19 @@ function spawnBoss(p) {
 }
 function makeDog(x, y) { return {x: x, y: y, a: 0, t: 0, wa: 0, ws: 0, walk: 0, need: 1 + ((Math.random()*5)|0), fed: 0}; }
 
-function spawnEnemy(isQuest) {
+var groupId = 0;
+// Gemeine Aliens kommen in Gruppen von 2 bis 4. Sieht einer dich, kommt die ganze Gruppe.
+function spawnGroup(isQuest, n) {
   if (P.home && !isQuest) return;
-  var x, y, tries = 0, type = P.types && P.types.length ? pick(P.types) : 'normal', T = ETYPES[type];
-  do { x = rnd(100, PW - 100); y = rnd(100, PW - 100); tries++; }
-  while (tries < 40 && (Math.hypot(x - PW/2, y - PW/2) < 600 || Math.hypot(x - me.x, y - me.y) < (isQuest ? 420 : 650) || (isQuest && Math.hypot(x - me.x, y - me.y) > 900)));
-  pw.enemies.push({x: x, y: y, hp: T.hp, max: T.hp, a: 0, cd: rnd(1, 2), t: 0, wa: 0, ws: 0, walk: 0, sd: Math.random() < 0.5 ? 1 : -1, quest: isQuest, type: type, frozen: 0});
+  var x, y, tries = 0, g = ++groupId;
+  do { x = rnd(200, PW - 200); y = rnd(200, PW - 200); tries++; }
+  while (tries < 40 && (Math.hypot(x - PW/2, y - PW/2) < 700 || Math.hypot(x - me.x, y - me.y) < (isQuest ? 450 : 750) || (isQuest && Math.hypot(x - me.x, y - me.y) > 950)));
+  if (!isQuest) pw.camps.push({x: x, y: y, g: g});
+  for (var i = 0; i < n; i++) { var a = i / n * Math.PI*2, type = P.types && P.types.length ? pick(P.types) : 'normal', T = ETYPES[type];
+    pw.enemies.push({x: clamp(x + Math.cos(a)*90, 60, PW - 60), y: clamp(y + Math.sin(a)*70, 60, PW - 60), hp: T.hp, max: T.hp, a: 0, cd: rnd(1, 2), t: 0, wa: 0, ws: 0, walk: 0, sd: Math.random() < 0.5 ? 1 : -1, quest: isQuest, type: type, frozen: 0, g: g, home: {x: x, y: y}}); }
 }
+function spawnEnemy(isQuest) { spawnGroup(isQuest, 1); }
+function grpOn(e, td) { return e.g && pw.gAlert[e.g] > 0 && td < 1500; }
 
 // ======================= Weltraum betreten =======================
 function enterSpace(p) {
@@ -241,21 +251,26 @@ function enterSpace(p) {
   ship.x = p.x + Math.cos(a)*(p.r + 140); ship.y = p.y + Math.sin(a)*(p.r + 140);
   ship.vx = 0; ship.vy = 0; ship.a = a; ship.lcd = 0; ship.rcd = 0;
   SP = {meteors: [], enemies: [], bullets: [], meteorT: rnd(3, 6), enemyT: 1};
-  for (var i = 0; i < 4; i++) spawnEnemyShip(false);
+  SP.gAlert = {};
+  for (var i = 0; i < 4; i++) spawnSquad();
   if (bossReady('mother')) SP.enemies.push({x: MOTHER.x, y: MOTHER.y, vx: 0, vy: 0, a: 0, hp: 30000, max: 30000, cd: 2, quest: false, boss: true, wa: 0, sd: 1, name: 'Boss-Mutterschiff'});
 }
 
-function spawnEnemyShip(isQuest) {
+function spawnEnemyShip(isQuest, at, g) {
   var x, y, tries = 0;
-  if (isQuest) { var a = rnd(0, Math.PI*2), d = rnd(700, 950); x = ship.x + Math.cos(a)*d; y = ship.y + Math.sin(a)*d; }
+  if (at) { x = at.x + rnd(-80, 80); y = at.y + rnd(-80, 80); }
+  else if (isQuest) { var a = rnd(0, Math.PI*2), d = rnd(700, 950); x = ship.x + Math.cos(a)*d; y = ship.y + Math.sin(a)*d; }
   else {
     do { x = rnd(-GAL + 200, GAL - 200); y = rnd(-GAL + 200, GAL - 200); tries++; }
     while (tries < 50 && (Math.hypot(x - ship.x, y - ship.y) < 1300 || Math.hypot(x, y) < 1000));
   }
   var r = Math.random(), kind = r < 0.5 ? 'normal' : (r < 0.8 ? 'jaeger' : 'kreuzer'), K = SKINDS[kind];
-  SP.enemies.push({x: x, y: y, vx: 0, vy: 0, a: 0, hp: K.hp, max: K.hp, cd: rnd(1.5, 2.5), quest: isQuest, wa: rnd(0, 7), sd: Math.random() < 0.5 ? 1 : -1, kind: kind});
+  SP.enemies.push({x: x, y: y, vx: 0, vy: 0, a: 0, hp: K.hp, max: K.hp, cd: rnd(1.5, 2.5), quest: isQuest, wa: rnd(0, 7), sd: Math.random() < 0.5 ? 1 : -1, kind: kind, g: g || 0});
 }
 
+// Feindliche Raumschiffe fliegen in Staffeln von 3
+function spawnSquad() { var g = ++groupId; spawnEnemyShip(false, null, g); var lead = SP.enemies[SP.enemies.length - 1];
+  for (var i = 0; i < 2; i++) { spawnEnemyShip(false, lead, g); SP.enemies[SP.enemies.length - 1].wa = lead.wa; } }
 function spawnMeteor(aimed) {
   var a = rnd(0, Math.PI*2), d = Math.max(W, H) / Z * 0.65 + 80;
   var x = ship.x + Math.cos(a)*d, y = ship.y + Math.sin(a)*d;
@@ -384,7 +399,7 @@ function startQuest() {
   me.hp = me.max; ship.hp = ship.max;
   if (q.type === 'meteor') { enterSpace(P); SP.enemies = []; SP.meteorT = 1.5; toast('Meteoritenschauer! Halte ' + q.t + ' Sekunden durch!'); }
   else if (q.type === 'ships') { enterSpace(P); SP.enemies = []; for (i = 0; i < q.n; i++) spawnEnemyShip(true); toast('Zerstöre die ' + q.n + ' Raumschiffe!'); }
-  else if (q.type === 'aliens') { for (i = 0; i < q.n; i++) spawnEnemy(true); toast('Besiege die ' + q.n + ' gemeinen Aliens!'); }
+  else if (q.type === 'aliens') { for (i = 0; i < q.n; i += 3) spawnGroup(true, Math.min(3, q.n - i)); toast('Besiege die ' + q.n + ' gemeinen Aliens!'); }
   else if (q.type === 'kristalle') {
     for (i = 0; i < q.n; i++) { var cx, cy, tr = 0; do { cx = rnd(150, PW - 150); cy = rnd(150, PW - 150); tr++; } while (tr < 30 && Math.hypot(cx - me.x, cy - me.y) < 350);
       pw.crystals.push({x: cx, y: cy}); }
@@ -422,7 +437,7 @@ function land(p) {
   if (p.home) { ship.hp = ship.max; toast('Zuhause! Raumschiff repariert.'); } else toast('Gelandet auf ' + p.name);
 }
 function tame(d) {
-  if (S.meat <= 0) return;
+  if (S.meat <= 0 || pw.pets.length >= MAX_PETS) return;
   S.meat--; d.fed++; SFX.coin();
   if (d.fed < d.need) { addText(d.x, d.y - 40, '🍖 ' + d.fed + ' / ' + d.need, '#ffcc80'); toast('Noch ' + (d.need - d.fed) + ' Fleisch, dann ist er zahm!'); store(); return; }
   pw.wild.splice(pw.wild.indexOf(d), 1);
@@ -442,7 +457,7 @@ function planetAction() {
   if (!quest) for (var qn = 0; qn < pw.npcs.length; qn++) if (dist(me, pw.npcs[qn]) < 95) { var qk = qn; return {label: 'QUEST', fn: function() { curNpc = qk; openQuest(); }}; }
   if (S.meat > 0) { var hp = null; for (var pi = 0; pi < pw.pets.length; pi++) if (pw.pets[pi].hp < pw.pets[pi].max && dist(me, pw.pets[pi]) < 110) { hp = pw.pets[pi]; break; }
     if (hp) return {label: 'HEILEN', fn: function(){ S.meat--; hp.hp = hp.max; store(); SFX.tame(); addText(hp.x, hp.y - 40, '💚 Geheilt!', '#9dff6b'); }}; }
-  if (S.meat > 0) { var d = nearest(pw.wild, me, 110); if (d) return {label: 'FÜTTERN', fn: function(){ tame(d); }}; }
+  if (S.meat > 0) { var d = nearest(pw.wild, me, 110); if (d) { if (pw.pets.length >= MAX_PETS) return {label: '5 HUNDE', fn: function(){ toast('Du hast schon 5 Alien-Hunde. Mehr gehen nicht!'); }}; return {label: 'FÜTTERN', fn: function(){ tame(d); }}; } }
   if (!quest && dist(me, pw.shipPos) < 120) return {label: 'EINSTEIGEN', fn: board};
   return null;
 }
@@ -559,8 +574,10 @@ function updPlanet(dt) {
   me.hurtT += dt; if (me.hurtT > 4) me.hp = Math.min(me.max, me.hp + 300*dt);
 
   // gemeine Aliens
+  for (var gk in pw.gAlert) pw.gAlert[gk] -= dt;
   for (i = 0; i < pw.enemies.length; i++) { e = pw.enemies[i];
     var tg = me, td = dist(e, me);
+    if (e.g && e.type && td < ETYPES[e.type].range) pw.gAlert[e.g] = 6;
     for (var j = 0; j < pw.pets.length; j++) { d = dist(e, pw.pets[j]); if (d < td) { td = d; tg = pw.pets[j]; } }
     if (e.boss) {
       if (td < 650) { var ba = angTo(e, tg); e.a = ba;
@@ -570,12 +587,12 @@ function updPlanet(dt) {
           for (var q = -1; q <= 1; q++) { var qa = ba + q*0.25; pw.bullets.push({x: e.x + Math.cos(qa)*40, y: e.y - 30 + Math.sin(qa)*40, vx: Math.cos(qa)*480, vy: Math.sin(qa)*480, life: 1.5, dmg: 800, own: 'e', col: '#ff9100', big: true}); } }
       }
     } else if (e.frozen > 0) { e.frozen -= dt;
-    } else if (ETYPES[e.type].blob && (td < ETYPES[e.type].range || e.quest)) {
+    } else if (ETYPES[e.type].blob && (td < ETYPES[e.type].range || e.quest || grpOn(e, td))) {
       var T = ETYPES[e.type], a = angTo(e, tg); e.a = a;
       if (td > 30) { e.x += Math.cos(a)*T.speed*dt; e.y += Math.sin(a)*T.speed*dt; e.walk += dt*12; }
       e.cd -= dt;
       if (td < 44 && e.cd <= 0) { e.cd = 1; if (tg === me) hurtMe(T.melee); else { tg.hp -= T.melee; addText(tg.x, tg.y - 30, '-' + T.melee, '#ff5252'); } }
-    } else if (!ETYPES[e.type].blob && (td < ETYPES[e.type].range || e.quest)) {
+    } else if (!ETYPES[e.type].blob && (td < ETYPES[e.type].range || e.quest || grpOn(e, td))) {
       var T2 = ETYPES[e.type], a2 = angTo(e, tg); e.a = a2;
       if (td > T2.keep) { e.x += Math.cos(a2)*T2.speed*dt; e.y += Math.sin(a2)*T2.speed*dt; e.walk += dt*10; }
       else { e.x += Math.cos(a2 + Math.PI/2*e.sd)*T2.speed*0.6*dt; e.y += Math.sin(a2 + Math.PI/2*e.sd)*T2.speed*0.6*dt; e.walk += dt*6; if (Math.random() < dt*0.5) e.sd *= -1; }
@@ -623,7 +640,8 @@ function updPlanet(dt) {
         var eb = e.type && ETYPES[e.type].big;
         if (Math.hypot(b.x - e.x, b.y - (e.y - (e.boss ? 30 : eb ? 20 : 10))) < (e.boss ? 52 : eb ? 36 : 26)) { hit = true;
           if (b.splash) { boom(b.x, b.y, 30); SFX.boom(); for (var sj = 0; sj < pw.enemies.length; sj++) { var se = pw.enemies[sj]; if (dist(se, b) < b.splash + 30) { se.hp -= b.dmg; addText(se.x, se.y - 50, '-' + b.dmg, '#ffeb3b'); } } }
-          else { e.hp -= b.dmg; addText(e.x, e.y - 50, '-' + b.dmg, '#ffeb3b'); boom(b.x, b.y, 4, b.col); }
+          if (e.g) pw.gAlert[e.g] = 6;
+          if (!b.splash) { e.hp -= b.dmg; addText(e.x, e.y - 50, '-' + b.dmg, '#ffeb3b'); boom(b.x, b.y, 4, b.col); }
           if (b.freeze && !e.boss) e.frozen = b.freeze;
           break; } } }
     else { if (Math.hypot(b.x - me.x, b.y - (me.y - 10)) < 22) { hurtMe(b.dmg); hit = true; }
@@ -639,7 +657,7 @@ function updPlanet(dt) {
     if (dist(me, pw.meat[i]) < 40) { pw.meat.splice(i, 1); S.meat++; store(); SFX.coin(); addText(me.x, me.y - 60, '+1 🍖', '#ffcc80'); if (S.meat === 1 && pw.wild.length) toast('Gib das Fleisch einem Alien-Hund!'); } }
   // Nachschub an Gegnern
   var normal = 0; for (i = 0; i < pw.enemies.length; i++) if (!pw.enemies[i].quest && !pw.enemies[i].boss) normal++;
-  pw.spawnT -= dt; if (pw.spawnT <= 0) { pw.spawnT = 14; if (normal < P.enemies) spawnEnemy(false); }
+  pw.spawnT -= dt; if (pw.spawnT <= 0) { pw.spawnT = 14; if (normal <= P.enemies - 3) spawnGroup(false, 3); }
   // Quest
   if (quest && quest.type === 'kristalle') {
     quest.time -= dt;
@@ -669,9 +687,9 @@ function fireRocket() {
 
 function updSpace(dt) {
   var m = moveVec(), i, j, e, d;
-  ship.vx += m.x*700*dt; ship.vy += m.y*700*dt;
+  ship.vx += m.x*850*dt; ship.vy += m.y*850*dt;
   var f = Math.pow(m.l > 0.1 ? 0.6 : 0.3, dt); ship.vx *= f; ship.vy *= f;
-  var spd = Math.hypot(ship.vx, ship.vy); if (spd > 440) { ship.vx *= 440/spd; ship.vy *= 440/spd; }
+  var spd = Math.hypot(ship.vx, ship.vy); if (spd > 560) { ship.vx *= 560/spd; ship.vy *= 560/spd; }
   if (m.l > 0.1) ship.a = lerpAng(ship.a, Math.atan2(m.y, m.x), dt*9);
   ship.thrust = m.l;
   ship.x = clamp(ship.x + ship.vx*dt, -GAL, GAL); ship.y = clamp(ship.y + ship.vy*dt, -GAL, GAL);
@@ -687,7 +705,7 @@ function updSpace(dt) {
   if (quest && quest.type === 'meteor') { quest.time -= dt; if (SP.meteorT <= 0) { SP.meteorT = rnd(0.35, 0.6); spawnMeteor(true); } if (quest.time <= 0) { questEnd(true); return; } }
   else if (!quest && SP.meteorT <= 0) { SP.meteorT = rnd(6, 12); var n = 1 + (Math.random()*3|0); for (i = 0; i < n; i++) spawnMeteor(false); toast('Achtung, Meteoriten!'); }
   // Gegner-Nachschub
-  if (!quest) { SP.enemyT -= dt; if (SP.enemyT <= 0) { SP.enemyT = 5; if (SP.enemies.filter(function(x){ return !x.boss; }).length < 5) spawnEnemyShip(false); } }
+  if (!quest) { SP.enemyT -= dt; if (SP.enemyT <= 0) { SP.enemyT = 5; if (SP.enemies.filter(function(x){ return !x.boss; }).length < 9) spawnSquad(); } }
 
   // Meteoriten bewegen
   for (i = SP.meteors.length - 1; i >= 0; i--) { e = SP.meteors[i];
@@ -707,7 +725,8 @@ function updSpace(dt) {
       e.x = clamp(e.x + e.vx*dt, -GAL, GAL); e.y = clamp(e.y + e.vy*dt, -GAL, GAL);
       continue;
     }
-    if (d < 1100 || e.quest) {
+    if (e.g && d < 1100) SP.gAlert[e.g] = 6;
+    if (d < 1100 || e.quest || (e.g && SP.gAlert[e.g] > 0 && d < 2000)) {
       var a = angTo(e, ship); e.a = lerpAng(e.a, a, dt*4);
       var tx, ty;
       var K = SKINDS[e.kind || 'normal'];
@@ -722,6 +741,7 @@ function updSpace(dt) {
     } else { e.wa += rnd(-1, 1)*dt; e.vx += (Math.cos(e.wa)*60 - e.vx)*dt; e.vy += (Math.sin(e.wa)*60 - e.vy)*dt; e.a = Math.atan2(e.vy, e.vx); }
     e.x = clamp(e.x + e.vx*dt, -GAL, GAL); e.y = clamp(e.y + e.vy*dt, -GAL, GAL);
   }
+  for (var sg in SP.gAlert) SP.gAlert[sg] -= dt;
   // Schüsse
   for (i = SP.bullets.length - 1; i >= 0; i--) { var b = SP.bullets[i], hit = false;
     if (b.kind === 'rocket') {
@@ -902,6 +922,15 @@ function drawPlanet() {
   for (var qn = 0; qn < pw.npcs.length; qn++) { var n = pw.npcs[qn]; drawAlien(n.x, n.y, Math.PI, n.col, false, 0, 1.1);
     if (!quest) { var bob = Math.sin(time*4 + qn)*4; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(n.x, n.y - 82 + bob, 14, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#e53935'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', n.x, n.y - 74 + bob); }
     ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(n.name + ': ' + QNAMES[getQuest(P, qn).type], n.x, n.y + 30); }
+  // Lager der Alien-Gruppen
+  for (i = 0; i < pw.camps.length; i++) { var cp = pw.camps[i];
+    if (cp.x < cam.x - 100 || cp.x > cam.x + vw + 100 || cp.y < cam.y - 100 || cp.y > cam.y + vh + 100) continue;
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(cp.x, cp.y + 10, 70, 22, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#6a1b9a'; ctx.beginPath(); ctx.moveTo(cp.x - 60, cp.y); ctx.lineTo(cp.x - 30, cp.y - 55); ctx.lineTo(cp.x, cp.y); ctx.fill();
+    ctx.fillStyle = '#4a148c'; ctx.beginPath(); ctx.moveTo(cp.x - 36, cp.y); ctx.lineTo(cp.x - 30, cp.y - 22); ctx.lineTo(cp.x - 24, cp.y); ctx.fill();
+    var fl = Math.sin(time*10 + i)*3; ctx.fillStyle = '#5d4037'; ctx.fillRect(cp.x + 22, cp.y - 4, 30, 6);
+    ctx.fillStyle = '#ff9800'; ctx.beginPath(); ctx.moveTo(cp.x + 25, cp.y - 4); ctx.lineTo(cp.x + 37, cp.y - 30 - fl); ctx.lineTo(cp.x + 49, cp.y - 4); ctx.fill();
+    ctx.fillStyle = '#ffeb3b'; ctx.beginPath(); ctx.moveTo(cp.x + 31, cp.y - 4); ctx.lineTo(cp.x + 37, cp.y - 18 + fl); ctx.lineTo(cp.x + 43, cp.y - 4); ctx.fill(); }
   // Kristalle
   for (i = 0; i < pw.crystals.length; i++) { var cr = pw.crystals[i], cb = Math.sin(time*4 + i)*4;
     ctx.fillStyle = 'rgba(100,255,218,.3)'; ctx.beginPath(); ctx.arc(cr.x, cr.y - 14 + cb, 26, 0, Math.PI*2); ctx.fill();
@@ -1117,7 +1146,7 @@ dialog('👽 Alien Weltraum-Abenteuer 🚀',
   '<p>Du bist ein Alien und wohnst auf dem Planeten <b>Zorg</b>.</p>' +
   '<p>🕹️ <b>Links</b>: Joystick (Finger auf die linke Seite)<br>🔫 <b>Rechts</b>: Schießen und Aktions-Knopf</p>' +
   '<p>🚀 Geh zu deinem Raumschiff und drück <b>EINSTEIGEN</b>.<br>🗺️ Oben rechts ist die <b>Karte</b> – tipp drauf!</p>' +
-  '<p>❗ Quests geben <b>5 Münzen</b>. 👑 Bosse geben <b>10 Münzen</b>! Im Shop gibt es den <b>Blaster</b> für 20 Münzen.<br>🍖 Besiegte Aliens lassen Fleisch fallen. Ein Alien-Hund braucht 1 bis 5 Fleisch, bis er zahm ist. Mit Fleisch heilst du auch deine Hunde!</p>' +
+  '<p>❗ Quests geben <b>5 Münzen</b>. 👑 Bosse geben <b>10 Münzen</b>! Im Shop gibt es den <b>Blaster</b> für 20 Münzen.<br>🍖 Besiegte Aliens lassen Fleisch fallen. Ein Alien-Hund braucht 1 bis 5 Fleisch, bis er zahm ist. Du kannst bis zu 5 Hunde haben. Mit Fleisch heilst du auch deine Hunde!</p>' +
   '<p style="font-size:13px;opacity:.7">Tipp: In Safari auf „Teilen“ → „Zum Home-Bildschirm“ drücken, dann läuft das Spiel im Vollbild.</p>',
   [{label: S.done || S.coins ? 'Weiterspielen' : 'Spielen!'}]);
 requestAnimationFrame(frame);
